@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#090c12" />
+  <title>StreamForge — Transmissão de tela</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="rooms.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark"><span></span><span></span><span></span></div>
+        <div>
+          <strong>StreamForge</strong>
+          <small>Studio de captura</small>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <div class="live-pill" id="livePill"><i></i><span>Pronto para transmitir</span></div>
+        <button class="icon-button" id="themeButton" title="Alternar tema" aria-label="Alternar tema">☼</button>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <section class="workspace">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">PAINEL DE TRANSMISSÃO</p>
+            <h1>Compartilhe o que importa.</h1>
+            <p class="muted">Captura de tela em Full HD, áudio cristalino e gravação pronta para baixar.</p>
+          </div>
+          <div class="session-chip"><span class="pulse-dot"></span><span id="sessionLabel">Sessão inativa</span></div>
+        </div>
+
+        <div class="preview-card" id="previewCard">
+          <video id="preview" autoplay playsinline muted></video>
+          <div class="preview-empty" id="previewEmpty">
+            <div class="empty-icon">▣</div>
+            <h2>Sua prévia aparece aqui</h2>
+            <p>Escolha uma tela, janela ou aba para começar.</p>
+            <button class="primary-button" id="startButton"><span>▶</span> Começar captura</button>
+          </div>
+          <div class="preview-overlay top-left"><span class="recording-indicator" id="recordingIndicator"></span><span id="previewStatus">PRÉVIA</span></div>
+          <div class="preview-overlay top-right"><span id="qualityBadge">1920 × 1080</span><span>•</span><span id="fpsBadge">60 FPS</span></div>
+          <div class="preview-overlay bottom-bar">
+            <span class="timer" id="timer">00:00:00</span>
+            <div class="preview-actions">
+              <button class="round-button" id="mutePreviewButton" title="Ativar/desativar som da prévia">🔊</button>
+              <button class="round-button" id="stopButton" title="Parar captura" disabled>■</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics-row">
+          <div class="metric-card"><span class="metric-label">RESOLUÇÃO</span><strong id="resolutionMetric">—</strong><span class="metric-sub">Meta Full HD</span></div>
+          <div class="metric-card"><span class="metric-label">QUADROS</span><strong id="fpsMetric">—</strong><span class="metric-sub">Estável</span></div>
+          <div class="metric-card"><span class="metric-label">ÁUDIO</span><strong id="audioMetric">Desligado</strong><span class="metric-sub" id="audioSub">Nenhuma fonte</span></div>
+          <div class="metric-card"><span class="metric-label">GRAVAÇÃO</span><strong id="recordingMetric">Pronta</strong><span class="metric-sub" id="recordingSub">WebM • VP9</span></div>
+        </div>
+
+        <div class="activity-card">
+          <div class="card-heading"><div><p class="eyebrow">ATIVIDADE</p><h3>Histórico desta sessão</h3></div><button class="text-button" id="clearLogButton">Limpar</button></div>
+          <div class="activity-list" id="activityList"><div class="activity-item muted-row"><span class="activity-icon">·</span><span>Nenhuma atividade ainda.</span><time>agora</time></div></div>
+        </div>
+
+        <div class="remote-stage" id="remoteStage" hidden>
+          <div class="card-heading"><div><p class="eyebrow">SALA AO VIVO</p><h3>Transmissão recebida</h3></div><span class="remote-state" id="remoteState">Aguardando conexão</span></div>
+          <div class="remote-video-wrap">
+            <video id="remoteVideo" autoplay playsinline controls></video>
+            <div class="remote-empty" id="remoteEmpty">A outra pessoa ainda não iniciou a transmissão.</div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar">
+        <div class="control-card">
+          <div class="card-heading"><div><p class="eyebrow">CONTROLES</p><h3>Configuração rápida</h3></div><span class="settings-glyph">⚙</span></div>
+          <div class="control-group"><label>Fonte de vídeo</label><div class="select-like"><span>▣</span><select id="sourceSelect"><option value="screen">Tela inteira</option><option value="window">Janela específica</option><option value="tab">Aba do navegador</option></select></div></div>
+          <div class="control-group"><label>Qualidade</label><div class="segmented" id="qualityOptions"><button data-quality="1080" class="active">1080p</button><button data-quality="720">720p</button><button data-quality="480">480p</button></div></div>
+          <div class="control-group"><label>Taxa de quadros <span class="value-label" id="fpsValue">60 FPS</span></label><input id="fpsRange" type="range" min="15" max="60" step="15" value="60" /></div>
+          <div class="divider"></div>
+          <div class="toggle-row"><div class="toggle-copy"><span class="toggle-icon">◉</span><div><strong>Áudio do sistema</strong><small>Som da tela ou aba</small></div></div><label class="switch"><input type="checkbox" id="systemAudio" checked /><span></span></label></div>
+          <div class="toggle-row"><div class="toggle-copy"><span class="toggle-icon">♩</span><div><strong>Microfone</strong><small id="micState">Desativado</small></div></div><label class="switch"><input type="checkbox" id="microphone" /><span></span></label></div>
+          <div class="toggle-row"><div class="toggle-copy"><span class="toggle-icon">↻</span><div><strong>Mostrar cursor</strong><small>Inclui o ponteiro na captura</small></div></div><label class="switch"><input type="checkbox" id="cursorToggle" checked /><span></span></label></div>
+          <div class="divider"></div>
+          <div class="control-group"><label>Formato da gravação</label><div class="select-like"><span>◈</span><select id="formatSelect"><option value="webm">WebM (VP9 + Opus)</option><option value="webm-vp8">WebM (VP8 + Opus)</option></select></div></div>
+          <button class="primary-button wide" id="recordButton" disabled><span>●</span> Iniciar gravação</button>
+          <button class="secondary-button wide" id="downloadButton" disabled>↓ &nbsp; Baixar última gravação</button>
+        </div>
+
+        <div class="room-card">
+          <div class="card-heading"><div><p class="eyebrow">SALA COMPARTILHÁVEL</p><h3>Convide alguém</h3></div><span class="room-icon">⌁</span></div>
+          <p class="room-help">Crie uma sala e envie o link. A outra pessoa entra pelo navegador e assiste à sua tela com áudio.</p>
+          <div class="room-row"><input id="roomInput" placeholder="Código da sala" maxlength="12" autocomplete="off" /><button class="secondary-button" id="joinRoomButton">Entrar</button></div>
+          <button class="primary-button wide" id="createRoomButton">＋ Criar nova sala</button>
+          <div class="invite-box" id="inviteBox" hidden><span id="roomStatus">Sala pronta</span><button class="secondary-button copy-link-button" id="copyInviteButton">▣ &nbsp; Copiar link da sala</button><input id="inviteLink" readonly aria-label="Link do convite" /></div>
+          <div class="room-presence" id="roomPresence"><span class="presence-dot"></span><span>Nenhuma sala conectada</span></div>
+        </div>
+
+        <div class="tips-card"><div class="tips-title"><span>✦</span><strong>Dicas rápidas</strong></div><p>Para capturar o áudio de uma aba, marque “Compartilhar áudio” na janela do navegador.</p><p>O Full HD depende da resolução da tela escolhida e do suporte do navegador.</p></div>
+        <div class="privacy-note"><span>⌁</span><span>A captura acontece localmente no seu navegador. Nada é enviado para um servidor.</span></div>
+      </aside>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

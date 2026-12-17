@@ -1,0 +1,8 @@
+{
+  "name": "streamforge-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sala de transmissão de tela e áudio via WebRTC",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" }
+}
