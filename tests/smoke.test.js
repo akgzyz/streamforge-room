@@ -75,7 +75,9 @@ test.after(async () => {
 test('serve os arquivos do zyz e a configuração WebRTC', async () => {
   const page = await fetch(`${baseUrl}/`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /<title>zyz — Sala de transmissão<\/title>/);
+  const pageText = await page.text();
+  assert.match(pageText, /<title>zyz — Sala de transmissão<\/title>/);
+  assert.match(pageText, /id="viewButton"/);
 
   const icon = await fetch(`${baseUrl}/zyz-icon.svg`);
   assert.equal(icon.status, 200);
@@ -84,6 +86,12 @@ test('serve os arquivos do zyz e a configuração WebRTC', async () => {
   const config = await fetch(`${baseUrl}/config`);
   assert.equal(config.status, 200);
   assert.ok((await config.json()).iceServers.length >= 1);
+
+  const app = await fetch(`${baseUrl}/app.js`);
+  assert.equal(app.status, 200);
+  const appText = await app.text();
+  assert.match(appText, /function scheduleReconnect/);
+  assert.match(appText, /function stopViewing/);
 });
 
 test('propaga os nomes da sala e notifica quando um membro sai', async () => {

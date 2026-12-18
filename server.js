@@ -12,7 +12,7 @@ function cleanRoom(value) { return String(value || '').toUpperCase().replace(/[^
 function cleanName(value) { const name = String(value || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24); return name || 'Pessoa na sala'; }
 function sendEvent(client, payload) { if (!client || client.res.writableEnded) return; client.res.write(`data: ${JSON.stringify(payload)}\n\n`); }
 function otherClients(room, clientId) { return [...(rooms.get(room) || new Map()).values()].filter(client => client.id !== clientId); }
-function removeClient(client) { if (!client?.room) return; const members = rooms.get(client.room); if (!members) return; members.delete(client.id); otherClients(client.room, client.id).forEach(peer => sendEvent(peer, { type: 'peer-left' })); if (members.size === 0) rooms.delete(client.room); }
+function removeClient(client) { if (!client?.room) return; const members = rooms.get(client.room); if (!members || members.get(client.id) !== client) return; members.delete(client.id); otherClients(client.room, client.id).forEach(peer => sendEvent(peer, { type: 'peer-left' })); if (members.size === 0) rooms.delete(client.room); }
 function joinClient(req, res, query) {
   const room = cleanRoom(query.get('room')); const clientId = String(query.get('clientId') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40); const role = query.get('role') === 'host' ? 'host' : 'guest'; const name = cleanName(query.get('name'));
   if (!room || !clientId) { res.writeHead(400); return res.end('Sala inválida'); }
