@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: streamforge-room
+    name: zyz
     env: node
     buildCommand: npm install
     startCommand: npm start

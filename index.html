@@ -3,17 +3,33 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#1e1f22" />
-  <title>StreamForge — Sala de transmissão</title>
+  <meta name="theme-color" content="#170e42" />
+  <title>zyz — Sala de transmissão</title>
+  <link rel="icon" type="image/svg+xml" href="/zyz-icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <section class="name-gate" id="nameGate" aria-labelledby="nameGateTitle">
+    <div class="name-gate-card">
+      <img src="/zyz-logo.svg" class="name-gate-logo" alt="zyz" />
+      <p class="eyebrow">SALA PRIVADA</p>
+      <h1 id="nameGateTitle">Como devemos te chamar?</h1>
+      <p>Use um nome para aparecer na lista de membros da sala.</p>
+      <form id="nameForm" class="name-form">
+        <label for="displayNameInput">Seu nome</label>
+        <input id="displayNameInput" maxlength="24" autocomplete="nickname" required placeholder="Ex.: Ruan" />
+        <button class="primary-button wide" type="submit">Entrar no zyz</button>
+      </form>
+      <small>Seu nome fica salvo somente neste navegador.</small>
+    </div>
+  </section>
+
+  <div class="app-shell" id="appShell" data-locked="true">
     <nav class="server-rail" aria-label="Salas">
-      <button class="rail-button rail-brand active" aria-label="StreamForge">SF</button>
+      <button class="rail-button rail-brand active" aria-label="zyz"><img src="/zyz-icon.svg" alt="" /></button>
       <button class="rail-button" id="railCreateRoom" aria-label="Criar nova sala" title="Criar nova sala">＋</button>
       <div class="rail-spacer"></div>
       <button class="rail-button" id="themeButton" aria-label="Alternar tema" title="Alternar tema">☼</button>
@@ -21,13 +37,14 @@
 
     <aside class="room-sidebar" aria-label="Controles da sala">
       <header class="sidebar-header">
-        <div><strong>StreamForge</strong><small>Estúdio de transmissão</small></div>
+        <div class="brand-lockup"><img src="/zyz-icon.svg" alt="" /><div><strong id="appNameSidebar">zyz</strong><small>Estúdio de transmissão</small></div></div>
         <button class="icon-button" id="sidebarHelp" aria-label="Ajuda" title="Ajuda">?</button>
       </header>
       <div class="sidebar-scroll">
+        <button class="primary-button wide invite-friend-button" id="inviteFriendButton" type="button">↗ &nbsp; Convidar amigo</button>
         <section class="sidebar-section">
           <p class="sidebar-label">Canais</p>
-          <button class="channel-button active" type="button"><span class="channel-icon">#</span> palco</button>
+          <button class="channel-button active" id="stageChannel" type="button"><span class="channel-icon">#</span> palco</button>
           <button class="channel-button" type="button" id="recordingsChannel"><span class="channel-icon">↓</span> gravações</button>
         </section>
         <section class="sidebar-section capture-controls">
@@ -41,7 +58,7 @@
             </div>
           </div>
           <label class="field-label" for="fpsRange"><span class="label-line">Taxa de quadros <b id="fpsValue">60 FPS</b></span><input id="fpsRange" type="range" min="15" max="60" step="15" value="60" /></label>
-          <label class="toggle-row" for="systemAudio"><span><b>Áudio do sistema</b><small>Som da tela ou aba</small></span><input type="checkbox" id="systemAudio" checked /></label>
+          <label class="toggle-row forced-toggle" for="systemAudio"><span><b>Áudio do sistema</b><small>Solicitado automaticamente; confirme no navegador</small></span><input type="checkbox" id="systemAudio" checked disabled /></label>
           <label class="toggle-row" for="microphone"><span><b>Microfone</b><small id="micState">Desativado</small></span><input type="checkbox" id="microphone" /></label>
           <label class="toggle-row" for="cursorToggle"><span><b>Mostrar cursor</b><small>Inclui o ponteiro na captura</small></span><input type="checkbox" id="cursorToggle" checked /></label>
           <label class="field-label" for="formatSelect">Formato da gravação
@@ -50,7 +67,7 @@
         </section>
       </div>
       <footer class="user-panel">
-        <div class="avatar">V</div><div class="user-copy"><b>Você</b><small id="sidebarStatus">Pronto para transmitir</small></div>
+        <div class="avatar" id="currentUserAvatar">V</div><div class="user-copy"><b id="currentUserName">Você</b><small id="sidebarStatus">Pronto para transmitir</small></div>
         <button class="mini-icon" id="sidebarMicButton" aria-label="Alternar microfone" title="Alternar microfone">♩</button>
       </footer>
     </aside>
@@ -58,12 +75,12 @@
     <main class="main-column">
       <header class="channel-header">
         <div class="channel-title"><span class="hash">#</span><b>palco</b><span>Captura Full HD com áudio</span></div>
-        <div class="status-pill" id="livePill"><i></i><span>Pronto para transmitir</span></div>
+        <div class="header-actions"><button class="header-copy-button" id="headerCopyButton" type="button">↗ &nbsp; Copiar link</button><button class="members-toggle" id="membersToggleButton" type="button" aria-label="Abrir membros" aria-expanded="false">Membros</button><div class="status-pill" id="livePill"><i></i><span>Pronto para transmitir</span></div></div>
       </header>
       <div class="main-scroll">
         <section class="stage" id="stageShell" aria-label="Palco de transmissão">
           <video id="stage" autoplay playsinline muted></video>
-          <div class="stage-empty" id="stageEmpty"><div class="empty-icon">▣</div><h1 id="emptyTitle">Sua prévia aparece aqui</h1><p id="emptySubtitle">Compartilhe uma tela, janela ou aba para começar.</p><button class="primary-button" id="startButton" type="button">▶ &nbsp; Começar captura</button></div>
+          <div class="stage-empty" id="stageEmpty"><div class="empty-icon">▣</div><h1 id="emptyTitle">Transmita sua tela</h1><p id="emptySubtitle">Compartilhe tela, janela ou aba com áudio. Quem entrar na sala assiste ao vivo.</p><div class="stage-steps" aria-label="Como começar"><span><b>1</b> Convide</span><span><b>2</b> Compartilhe</span><span><b>3</b> Grave se quiser</span></div><button class="primary-button" id="startButton" type="button">▶ &nbsp; Começar captura</button></div>
           <div class="stage-badge stage-badge-left" id="stageModeLabel">PRÉVIA</div>
           <div class="stage-badge stage-badge-right"><span id="qualityBadge">1920 × 1080</span><span>•</span><span id="fpsBadge">60 FPS</span></div>
           <div class="stage-bottom-left"><span class="recording-dot" id="recordingIndicator"></span><span id="previewStatus">PRÉVIA</span><span class="timer" id="timer">00:00:00</span></div>
@@ -89,10 +106,10 @@
     </main>
 
     <aside class="members-panel" aria-label="Membros e convite">
-      <header class="members-header"><b id="membersTitle">Membros — 1</b><button class="icon-button" id="leaveRoomButton" aria-label="Sair da sala" title="Sair da sala">↪</button></header>
+      <header class="members-header"><b id="membersTitle">Membros — 1</b><div class="members-actions"><button class="icon-button members-close" id="membersCloseButton" type="button" aria-label="Fechar membros" title="Fechar membros">×</button><button class="icon-button" id="leaveRoomButton" aria-label="Sair da sala" title="Sair da sala">↪</button></div></header>
       <div class="members-scroll">
         <section class="member-list" aria-label="Membros">
-          <div class="member-row"><div class="avatar">V</div><div><b>Você</b><small id="youRole">Pronto para transmitir</small></div><span class="member-tag" id="youTag">VOCÊ</span></div>
+          <div class="member-row"><div class="avatar" id="memberSelfAvatar">V</div><div><b id="memberSelfName">Você</b><small id="youRole">Pronto para transmitir</small></div><span class="member-tag" id="youTag">VOCÊ</span></div>
           <div class="member-row waiting" id="guestMember"><div class="avatar muted-avatar">?</div><div><b id="guestName">Aguardando alguém</b><small id="guestState">Crie uma sala para convidar</small></div></div>
         </section>
         <section class="invite-section">

@@ -6,19 +6,20 @@ const PORT = process.env.PORT || 3000;
 const ROOT = __dirname;
 const ASSET_ROOT = fs.existsSync(path.join(ROOT, 'index.html')) ? ROOT : path.join(ROOT, 'outputs');
 const rooms = new Map();
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml' };
 
 function cleanRoom(value) { return String(value || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 12); }
+function cleanName(value) { const name = String(value || '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24); return name || 'Pessoa na sala'; }
 function sendEvent(client, payload) { if (!client || client.res.writableEnded) return; client.res.write(`data: ${JSON.stringify(payload)}\n\n`); }
 function otherClients(room, clientId) { return [...(rooms.get(room) || new Map()).values()].filter(client => client.id !== clientId); }
 function removeClient(client) { if (!client?.room) return; const members = rooms.get(client.room); if (!members) return; members.delete(client.id); otherClients(client.room, client.id).forEach(peer => sendEvent(peer, { type: 'peer-left' })); if (members.size === 0) rooms.delete(client.room); }
 function joinClient(req, res, query) {
-  const room = cleanRoom(query.get('room')); const clientId = String(query.get('clientId') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40); const role = query.get('role') === 'host' ? 'host' : 'guest';
+  const room = cleanRoom(query.get('room')); const clientId = String(query.get('clientId') || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40); const role = query.get('role') === 'host' ? 'host' : 'guest'; const name = cleanName(query.get('name'));
   if (!room || !clientId) { res.writeHead(400); return res.end('Sala inválida'); }
   const members = rooms.get(room) || new Map(); if (members.size >= 2) { res.writeHead(409); return res.end('Sala cheia'); }
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' }); res.write(': connected\n\n');
-  const client = { id: clientId, room, role, res }; members.set(clientId, client); rooms.set(room, members); sendEvent(client, { type: 'joined', roomId: room, role, members: members.size });
-  otherClients(room, clientId).forEach(peer => { sendEvent(peer, { type: 'peer-joined', role }); sendEvent(client, { type: 'peer-present', role: peer.role }); });
+  const client = { id: clientId, room, role, name, res }; members.set(clientId, client); rooms.set(room, members); sendEvent(client, { type: 'joined', roomId: room, role, name, members: members.size });
+  otherClients(room, clientId).forEach(peer => { sendEvent(peer, { type: 'peer-joined', role, name }); sendEvent(client, { type: 'peer-present', role: peer.role, name: peer.name }); });
   req.on('close', () => removeClient(client));
 }
 function relayMessage(req, res, body) { const room = cleanRoom(body.roomId); const members = rooms.get(room); const senderId = String(body.clientId || ''); if (!members?.has(senderId)) { res.writeHead(404); return res.end('Cliente não encontrado'); } otherClients(room, senderId).forEach(peer => sendEvent(peer, body.message)); res.writeHead(204); res.end(); }
@@ -34,4 +35,4 @@ const server = http.createServer((req, res) => {
   serveStatic(req, res);
 });
 
-server.listen(PORT, () => console.log(`StreamForge rodando em http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`zyz rodando em http://localhost:${PORT}`));

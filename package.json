@@ -1,8 +1,13 @@
 {
-  "name": "streamforge-room",
+  "name": "zyz",
   "version": "1.0.0",
   "private": true,
-  "description": "Sala de transmissão de tela e áudio via WebRTC",
+  "description": "Sala privada de transmissão de tela e áudio via WebRTC",
   "main": "server.js",
-  "scripts": { "start": "node server.js" }
+  "scripts": {
+    "start": "node server.js",
+    "lint": "node --check app.js && node --check server.js",
+    "build": "node --check app.js && node --check server.js",
+    "test": "node --test tests/smoke.test.js"
+  }
 }

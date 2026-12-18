@@ -1,4 +1,4 @@
-# StreamForge
+# zyz
 
 App de transmissão de tela e áudio em uma sala compartilhável. O host captura a tela no navegador e envia o vídeo diretamente para um convidado via WebRTC; o servidor só faz a sinalização da conexão.
 
@@ -17,6 +17,6 @@ A captura de tela do navegador exige HTTPS fora de `localhost`.
 
 ## Como usar
 
-O criador da sala inicia a captura e compartilha o link. A outra pessoa abre o link e entra automaticamente como espectadora. O áudio do sistema depende de o navegador mostrar e o usuário marcar **Compartilhar áudio** na janela de captura. O limite atual é uma pessoa transmitindo para uma pessoa assistindo.
+O criador da sala inicia a captura e compartilha o link. A outra pessoa abre o link, informa o nome uma vez neste navegador e entra automaticamente como espectadora. O zyz solicita áudio do sistema em todas as capturas, mas a janela de seleção é nativa do navegador e exige que a fonte seja escolhida; o site não pode clicar nessa opção por segurança. O limite atual é uma pessoa transmitindo para uma pessoa assistindo.
 
 O app prioriza 1080p/60 FPS, mantém a resolução durante a adaptação do WebRTC e usa conexão direta entre os navegadores. A qualidade e o atraso ainda dependem da placa de vídeo, navegador, Wi-Fi e velocidade da internet; nenhum app consegue garantir atraso zero em todas as redes.
