@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0a0720" />
   <meta name="application-name" content="zyz" />
+  <meta name="apple-mobile-web-app-title" content="zyz" />
   <meta name="description" content="zyz" />
   <meta property="og:title" content="zyz" />
   <meta property="og:site_name" content="zyz" />
@@ -173,12 +174,9 @@
           <p class="sidebar-label">Convite</p>
           <div class="invite-code-row"><input id="roomInput" aria-label="Código da sala" placeholder="Código da sala" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button class="secondary-button compact" id="joinRoomButton" type="button">Entrar</button></div>
           <button class="primary-button wide" id="createRoomButton" type="button"><svg class="i"><use href="#i-plus"/></svg>Criar nova sala</button>
+          <button class="secondary-button wide" id="fixedRoomButton" type="button"><svg class="i"><use href="#i-link"/></svg><span>Criar sala fixa</span></button>
           <div class="invite-link-row" id="inviteBox" hidden><input id="inviteLink" readonly aria-label="Link da sala" /><button class="secondary-button compact" id="copyInviteButton" type="button" aria-label="Copiar link da sala"><svg class="i"><use href="#i-copy"/></svg></button></div>
           <small class="invite-status" id="roomStatus" role="status">Nenhuma sala conectada</small>
-        </section>
-        <section class="activity-section">
-          <div class="activity-heading"><p class="sidebar-label">Atividade</p><button class="text-button" id="clearLogButton" type="button">Limpar</button></div>
-          <div id="activityList" class="activity-list" aria-live="polite"><div class="activity-empty">Nenhuma atividade ainda.</div></div>
         </section>
       </div>
       <p class="privacy-note">A captura acontece no seu navegador. O vídeo vai direto para quem entrou na sala.</p>

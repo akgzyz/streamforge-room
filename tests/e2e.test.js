@@ -199,14 +199,28 @@ test('nome: pedido uma vez, salvo no navegador, trocado nas configurações e vi
   assert.equal(await text(a, '#memberSelfName'), 'Ruan', 'cada navegador mantém o próprio nome');
 });
 
-test('criar sala várias vezes seguidas não duplica sala nem atividade', { skip, timeout: 60000 }, async () => {
+test('criar sala várias vezes seguidas mantém uma sala e não exibe atividade', { skip, timeout: 60000 }, async () => {
   const a = await newUser('Ruan');
   for (let i = 0; i < 5; i += 1) await a.click('#createRoomButton');
   await a.waitForFunction(() => document.querySelector('#roomStatus').textContent === 'Conectado à sala');
-  const created = await a.locator('.activity-item', { hasText: /criada/ }).count();
-  assert.equal(created, 1);
+  assert.equal(await a.locator('#activityList').count(), 0);
+  assert.equal(await a.locator('.activity-section').count(), 0);
   const rooms = await a.evaluate(() => document.querySelector('#roomLabel').textContent);
   assert.match(rooms, /^Sala [A-Z0-9]{6}$/);
+});
+
+test('sala fixa mantém o mesmo código depois de recarregar', { skip, timeout: 60000 }, async () => {
+  const a = await newUser('Ruan');
+  await a.click('#fixedRoomButton');
+  await a.waitForFunction(() => document.querySelector('#roomStatus').textContent === 'Conectado à sala');
+  const first = await a.evaluate(() => document.querySelector('#roomLabel').textContent);
+  assert.match(first, /^Sala [A-Z0-9]{6}$/);
+  await a.reload();
+  await a.waitForSelector('#appShell[data-locked="false"]');
+  await a.click('#fixedRoomButton');
+  await a.waitForFunction(() => document.querySelector('#roomStatus').textContent === 'Conectado à sala');
+  const second = await a.evaluate(() => document.querySelector('#roomLabel').textContent);
+  assert.equal(second, first);
 });
 
 test('gravar e baixar: gera um .webm com conteúdo', { skip, timeout: 60000 }, async () => {
@@ -253,8 +267,10 @@ test('celular: assiste com layout responsivo, palco 16:9 no topo e alvos de toqu
   const a = await newUser('Ruan'); const link = await createRoom(a);
   const m = await newUser('Celular', { link, viewport: { width: 390, height: 844 }, mobile: true });
   await m.waitForFunction(() => document.querySelector('#peerName').textContent === 'Ruan');
-  assert.equal(await m.locator('#shareButton').isHidden(), true); assert.equal(await m.locator('#micButton').isHidden(), true);
+  assert.equal(await m.locator('#shareButton').isHidden(), false, 'o botão deve explicar o suporte do navegador móvel'); assert.equal(await m.locator('#micButton').isHidden(), true);
   assert.match(await text(m, '#emptySubtitle'), /só assiste|assistir/i);
+  await m.click('#shareButton');
+  await m.waitForFunction(() => /compartilhar a tela|navegador móvel|Android|iPhone/i.test(document.querySelector('#toastRegion').textContent));
   await a.click('#shareButton'); await waitFrames(m);
   const stage = await m.locator('#stageShell').boundingBox();
   assert.ok(Math.abs(stage.width / stage.height - 16 / 9) < 0.03, `proporção ${stage.width / stage.height}`);

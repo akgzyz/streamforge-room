@@ -6,6 +6,7 @@
   const NAME_KEY = 'zyz-display-name';
   const VOLUME_KEY = 'zyz-volume';
   const PREFS_KEY = 'zyz-prefs';
+  const FIXED_ROOM_KEY = 'zyz-fixed-room';
   const MAX_RESTARTS = 4;
   const HIDE_CONTROLS_MS = 3000;
   const MAX_RECORDINGS = 5;
@@ -29,12 +30,17 @@
     'recordingIndicator', 'timer', 'volumeBox', 'volumeRange', 'tapToPlay', 'dock', 'micButton', 'systemAudioButton', 'shareButton', 'recordButton', 'downloadButton', 'soundButton', 'viewButton', 'pipButton', 'fullscreenButton',
     'resolutionMetric', 'resolutionSub', 'fpsMetric', 'fpsSub', 'audioMetric', 'audioSub', 'recordingMetric', 'recordingSub',
     'membersPanel', 'membersTitle', 'leaveRoomButton', 'membersClose', 'selfMember', 'memberSelfAvatar', 'memberSelfName', 'selfState', 'editNameButton', 'peerMember', 'peerAvatar', 'peerName', 'peerState',
-    'roomInput', 'joinRoomButton', 'createRoomButton', 'inviteBox', 'inviteLink', 'copyInviteButton', 'roomStatus', 'activityList', 'clearLogButton', 'scrim',
+    'roomInput', 'joinRoomButton', 'createRoomButton', 'fixedRoomButton', 'inviteBox', 'inviteLink', 'copyInviteButton', 'roomStatus', 'scrim',
     'settingsDialog', 'settingsForm', 'settingsNameInput', 'settingsCancel', 'recordingsDialog', 'recordingsList', 'recordingsClose', 'toastRegion'
   ].forEach(id => { els[id] = $(id); if (!els[id]) console.error(`zyz: elemento #${id} não encontrado no HTML`); });
   const video = els.stage;
 
-  const canCapture = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  function displayMediaApi() {
+    if (typeof navigator.mediaDevices?.getDisplayMedia === 'function') return navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices);
+    if (typeof navigator.getDisplayMedia === 'function') return navigator.getDisplayMedia.bind(navigator);
+    return null;
+  }
+  const canCapture = Boolean(displayMediaApi());
   const pipSupported = Boolean(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
   const fullscreenSupported = Boolean(els.stageShell.requestFullscreen || els.stageShell.webkitRequestFullscreen);
 
@@ -53,7 +59,7 @@
     // gravação
     recorder: null, recStart: 0, recordings: [], recordingSource: null,
     // interface
-    activities: [], lastPresenceKey: '', creatingRoom: false
+    lastPresenceKey: '', creatingRoom: false
   };
 
   // ---------- avisos e atividade ----------
@@ -66,32 +72,9 @@
     setTimeout(() => toast.remove(), kind === 'error' ? 6500 : 4200);
   }
 
-  function relativeTime(at) {
-    const seconds = Math.floor((Date.now() - at) / 1000);
-    if (seconds < 10) return 'agora';
-    if (seconds < 60) return `há ${seconds} s`;
-    const minutes = Math.floor(seconds / 60);
-    return minutes < 60 ? `há ${minutes} min` : `há ${Math.floor(minutes / 60)} h`;
-  }
-  function renderActivity() {
-    els.activityList.replaceChildren();
-    if (!state.activities.length) {
-      const empty = document.createElement('div'); empty.className = 'activity-empty'; empty.textContent = 'Nenhuma atividade ainda.'; els.activityList.append(empty); return;
-    }
-    for (const item of state.activities) {
-      const row = document.createElement('div'); row.className = `activity-item ${item.kind}`.trim();
-      const dot = document.createElement('i'); const text = document.createElement('span'); text.textContent = item.message;
-      const time = document.createElement('time'); time.textContent = relativeTime(item.at);
-      row.append(dot, text, time); els.activityList.append(row);
-    }
-  }
-  function logActivity(message, kind = '') {
-    const last = state.activities[0];
-    if (last && last.message === message && Date.now() - last.at < 3000) return; // evita repetição seguida
-    state.activities.unshift({ message, kind, at: Date.now() });
-    state.activities.length = Math.min(state.activities.length, 50);
-    renderActivity();
-  }
+  // O painel de atividade foi removido para manter a interface limpa e leve.
+  // As chamadas antigas continuam seguras durante a transição e não geram DOM nem timers.
+  function logActivity() {}
 
   // ---------- nome ----------
   function initials(name) { return name.split(/\s+/).map(part => part[0] || '').join('').slice(0, 2).toUpperCase() || 'V'; }
@@ -156,12 +139,18 @@
 
   function renderRoom() {
     const inRoom = Boolean(state.roomId);
+    const fixed = fixedRoomCode();
     els.roomLabel.textContent = inRoom ? `Sala ${state.roomId}` : 'Sem sala';
     els.roomCode.textContent = inRoom ? state.roomId : '——';
     els.roomChip.disabled = !inRoom;
     els.inviteBox.hidden = !inRoom; els.leaveRoomButton.disabled = !inRoom;
     els.inviteLink.value = inRoom ? roomInvite(state.roomId) : '';
     if (document.activeElement !== els.roomInput) els.roomInput.value = inRoom ? state.roomId : els.roomInput.value;
+    setButton(els.fixedRoomButton, {
+      text: fixed ? 'Abrir sala fixa' : 'Criar sala fixa',
+      label: fixed ? `Abrir sala fixa ${fixed}` : 'Criar uma sala fixa',
+      title: fixed ? `Abrir sala fixa ${fixed}` : 'Criar uma sala fixa que não muda'
+    });
   }
 
   function renderSettings() {
@@ -176,8 +165,10 @@
   }
 
   function unsupportedMessage() {
-    return window.isSecureContext === false
-      ? 'A captura de tela exige uma conexão segura (HTTPS). Abra o endereço https do zyz.'
+    if (window.isSecureContext === false) return 'A captura de tela exige uma conexão segura (HTTPS). Abra o endereço https do zyz.';
+    const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    return mobile
+      ? 'Este navegador móvel não oferece captura de tela nesta página. No Android, tente o Chrome atualizado; no iPhone/iPad, a captura pelo navegador é limitada pelo sistema.'
       : 'Este aparelho ou navegador não permite compartilhar a tela. Você pode assistir às transmissões. Para transmitir, use Chrome, Edge ou Firefox no computador.';
   }
 
@@ -196,7 +187,7 @@
     const peerSharing = state.peer?.state === 'sharing';
     const remote = state.mode === 'remote';
     setButton(els.shareButton, {
-      hidden: !canCapture, icon: sharing ? 'i-stop' : 'i-screen', text: sharing ? 'Parar transmissão' : state.capturePending ? 'Escolha uma fonte…' : 'Compartilhar tela',
+      hidden: false, icon: sharing ? 'i-stop' : 'i-screen', text: sharing ? 'Parar transmissão' : state.capturePending ? 'Escolha uma fonte…' : 'Compartilhar tela',
       label: sharing ? 'Parar transmissão' : 'Compartilhar tela', disabled: state.capturePending || (!sharing && peerSharing),
       title: !sharing && peerSharing ? `${state.peer.name} já está transmitindo` : sharing ? 'Parar transmissão' : 'Compartilhar tela'
     });
@@ -413,12 +404,14 @@
 
   // ---------- captura ----------
   async function requestDisplay() {
+    const getDisplayMedia = displayMediaApi();
+    if (!getDisplayMedia) throw new DOMException('Este navegador não oferece captura de tela.', 'NotSupportedError');
     const base = { systemAudio: prefs.systemAudio ? 'include' : 'exclude', windowAudio: 'system', surfaceSwitching: 'include', selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include' };
     const options = { video: videoConstraints({ quality: prefs.quality, fps: prefs.fps, cursor: prefs.cursor, source: prefs.source }), audio: prefs.systemAudio, ...base };
-    try { return await navigator.mediaDevices.getDisplayMedia(options); }
+    try { return await getDisplayMedia(options); }
     catch (error) {
       if (error.name !== 'TypeError' && error.name !== 'OverconstrainedError') throw error;
-      return navigator.mediaDevices.getDisplayMedia({ video: true, audio: prefs.systemAudio }); // navegador que não aceita as opções avançadas
+      return getDisplayMedia({ video: true, audio: prefs.systemAudio }); // navegador que não aceita as opções avançadas
     }
   }
 
@@ -468,7 +461,7 @@
   }
 
   async function startCapture() {
-    if (!canCapture) { showToast(unsupportedMessage(), 'error'); return; }
+    if (!displayMediaApi()) { showToast(unsupportedMessage(), 'error'); return; }
     if (state.capturePending || state.out) return;
     if (state.peer?.state === 'sharing') { showToast(`${state.peer.name} já está transmitindo. Espere a transmissão terminar.`, 'error'); return; }
     state.capturePending = true; render();
@@ -572,7 +565,7 @@
   }
   function renderRecordingsList() {
     els.recordingsList.replaceChildren();
-    if (!state.recordings.length) { const empty = document.createElement('p'); empty.className = 'activity-empty'; empty.textContent = 'Nenhuma gravação nesta sessão.'; els.recordingsList.append(empty); return; }
+    if (!state.recordings.length) { const empty = document.createElement('p'); empty.className = 'list-empty'; empty.textContent = 'Nenhuma gravação nesta sessão.'; els.recordingsList.append(empty); return; }
     state.recordings.forEach((recording, index) => {
       const row = document.createElement('div'); row.className = 'recording-row';
       const info = document.createElement('div'); const title = document.createElement('b'); title.textContent = recording.name;
@@ -862,6 +855,19 @@
     if (state.creatingRoom) return; state.creatingRoom = true; setTimeout(() => { state.creatingRoom = false; }, 600); // um clique, uma sala
     enterRoom(generateRoomCode(), 'host'); showToast('Sala criada. Copie o link e envie para a outra pessoa.');
   }
+  function fixedRoomCode() {
+    const code = cleanRoom(readStorage(FIXED_ROOM_KEY) || '');
+    return isValidRoom(code) ? code : '';
+  }
+  function createFixedRoom() {
+    let code = fixedRoomCode();
+    if (!code) {
+      code = generateRoomCode();
+      writeStorage(FIXED_ROOM_KEY, code);
+    }
+    enterRoom(code, 'host');
+    showToast('Sala fixa pronta. O código e o link não mudam neste navegador.', 'success');
+  }
   function leaveRoom({ quiet = false, keepCapture = false } = {}) {
     if (!state.roomId) return;
     const leaving = state.roomId;
@@ -920,12 +926,12 @@
   els.roomChip.addEventListener('click', copyInvite);
   els.copyInviteButton.addEventListener('click', copyInvite);
   els.createRoomButton.addEventListener('click', createRoom);
+  els.fixedRoomButton.addEventListener('click', createFixedRoom);
   els.railCreateRoom.addEventListener('click', createRoom);
   els.joinRoomButton.addEventListener('click', () => enterRoom(els.roomInput.value, 'guest'));
   els.roomInput.addEventListener('keydown', event => { if (event.key === 'Enter') enterRoom(els.roomInput.value, 'guest'); });
   els.roomInput.addEventListener('input', () => { els.roomInput.value = cleanRoom(els.roomInput.value); });
   els.leaveRoomButton.addEventListener('click', () => leaveRoom());
-  els.clearLogButton.addEventListener('click', () => { state.activities = []; renderActivity(); });
   els.stageChannel.addEventListener('click', () => { setDrawer('sidebar', false); els.stageShell.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   els.railBrand.addEventListener('click', () => els.stageShell.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   els.recordingsChannel.addEventListener('click', () => { renderRecordingsList(); setDrawer('sidebar', false); els.recordingsDialog.showModal(); });
@@ -966,8 +972,8 @@
     [...els.formatSelect.options].forEach(option => { option.hidden = formats.length > 0 && !formats.includes(option.value); option.disabled = option.hidden; });
     if (!formats.includes(prefs.format) && formats.length) prefs.format = formats[0];
     els.stage.volume = 1; loadRtcConfig();
-    setInterval(() => { pollStats(); if (state.activities.length) renderActivity(); if (state.mode !== 'empty' && video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 1000);
-    renderActivity(); renderRecordingsList(); render();
+    setInterval(() => { pollStats(); if (state.mode !== 'empty' && video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 1000);
+    renderRecordingsList(); render();
     const saved = readStorage(NAME_KEY);
     if (saved && lib.cleanName(saved, '')) { applyName(lib.cleanName(saved)); unlockApp(); initRoomFromUrl(); }
     else els.displayNameInput.focus();
