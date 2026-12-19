@@ -1,24 +1,36 @@
 # zyz
 
-App de transmissão de tela e áudio em uma sala compartilhável. O host captura a tela no navegador e envia o vídeo diretamente para um convidado via WebRTC; o servidor só faz a sinalização da conexão.
+Sala de transmissão de tela e áudio no navegador. Uma pessoa compartilha a tela, a outra assiste ao vivo pelo link. O vídeo vai direto entre os navegadores (WebRTC); o servidor só faz a sinalização da conexão e não guarda nada.
 
 ## Rodar no computador
 
-1. Instale Node.js 18 ou mais recente.
-2. Rode `npm start` nesta pasta.
-3. Abra `http://localhost:3000`.
-4. Clique em **Criar nova sala**, copie o convite e envie para outra pessoa.
+1. Instale o Node.js 18 ou mais novo.
+2. `npm start` e abra `http://localhost:3000`.
+3. **Criar nova sala**, copie o link e envie para a outra pessoa. A captura de tela exige HTTPS fora de `localhost`.
+
+## Variáveis de ambiente
+
+| Variável | Para quê |
+| --- | --- |
+| `PORT` | Porta do servidor (o Render define sozinho). |
+| `TURN_URLS` | Um ou mais endereços TURN separados por vírgula, por exemplo `turn:turn.exemplo.com:3478,turns:turn.exemplo.com:5349`. |
+| `TURN_USERNAME` / `TURN_CREDENTIAL` | Usuário e senha do TURN. Ficam só no servidor e chegam ao navegador por `GET /config`. |
+
+Sem TURN, quem estiver em redes que bloqueiam conexão direta (4G de algumas operadoras, redes de empresa) pode não conseguir conectar. O app avisa "Não foi possível conectar" nesse caso.
+
+## Testes
+
+- `npm run lint` e `npm run build`: checagem de sintaxe.
+- `npm test`: funções puras e servidor de sinalização (não precisa instalar nada).
+- `npm run test:e2e`: duas pessoas em navegadores isolados (compartilhar, assistir, reconectar, gravar, celular, tela cheia...). Precisa de `npm i --no-save playwright-core` e de um Chrome ou Edge instalado (ou `ZYZ_CHROME=caminho/do/executavel`).
 
 ## Publicar no Render
 
-O arquivo `render.yaml` já deixa o serviço configurado. Crie um repositório no GitHub com o conteúdo desta pasta e, no Render, escolha **New > Blueprint** e conecte o repositório. O Render usará `npm install` no build e `npm start` para iniciar o servidor. Depois do deploy, use a URL HTTPS fornecida pelo Render; esse é o link que você poderá enviar para outras pessoas.
+`render.yaml` já configura o serviço (`npm install`, `npm start`, health check em `/healthz`). No Render: **New > Blueprint** e conecte o repositório. Depois configure as variáveis de TURN.
 
-A captura de tela do navegador exige HTTPS fora de `localhost`.
+## Como funciona
 
-## Como usar
-
-O criador da sala inicia a captura e compartilha o link. A outra pessoa abre o link, informa o nome uma vez neste navegador e entra automaticamente como espectadora. O zyz solicita áudio do sistema em todas as capturas, mas a janela de seleção é nativa do navegador e exige que a fonte seja escolhida; o site não pode clicar nessa opção por segurança. O limite atual é uma pessoa transmitindo para uma pessoa assistindo.
-
-O app prioriza 1080p/60 FPS, mantém a resolução durante a adaptação do WebRTC e reduz o bitrate quando necessário para diminuir travadas em redes móveis. Os controles do palco desaparecem após alguns segundos sem interação e voltam ao mover ou tocar no palco. Quem assiste pode pausar e retomar a visualização pelo botão **Parar de assistir**. A qualidade e o atraso ainda dependem da placa de vídeo, navegador, Wi-Fi e velocidade da internet; nenhum app consegue garantir atraso zero em todas as redes.
-
-Em redes móveis ou redes corporativas que bloqueiam conexões diretas, configure um servidor TURN nas variáveis `TURN_URLS`, `TURN_USERNAME` e `TURN_CREDENTIAL` do Render. O zyz reconecta a sinalização automaticamente e refaz a negociação WebRTC quando a conexão cai.
+- `server.js`: arquivos estáticos (somente a lista pública), `GET /signal` (SSE, entrada na sala), `POST /signal` (mensagens entre as duas pessoas, em ordem), `GET /config` (STUN/TURN), `GET /healthz`.
+- `app.js`: interface, captura, mixer de áudio, gravação e WebRTC com negociação perfeita.
+- `lib.js`: funções puras (código de sala, formatos, restrições de vídeo), usadas pelo navegador, pelo servidor e pelos testes.
+- Limite atual: duas pessoas por sala, uma transmitindo por vez.

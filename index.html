@@ -2,9 +2,14 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#170e42" />
-  <title>zyz — Sala de transmissão</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0720" />
+  <meta name="application-name" content="zyz" />
+  <meta name="description" content="zyz" />
+  <meta property="og:title" content="zyz" />
+  <meta property="og:site_name" content="zyz" />
+  <meta property="og:description" content="zyz" />
+  <title>zyz</title>
   <link rel="icon" type="image/svg+xml" href="/zyz-icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -12,123 +17,192 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <section class="name-gate" id="nameGate" aria-labelledby="nameGateTitle">
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-mic-off" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M3 3l18 18"/></symbol>
+    <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/></symbol>
+    <symbol id="i-volume-off" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path d="M17 9l5 6M22 9l-5 6"/></symbol>
+    <symbol id="i-screen" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-record" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
+    <symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-leave" viewBox="0 0 24 24"><path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.2A6.5 6.5 0 0 1 21.5 20"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+    <symbol id="i-hash" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4 8 20M16 4l-2 16"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></symbol>
+  </svg>
+
+  <section class="name-gate" id="nameGate" role="dialog" aria-modal="true" aria-labelledby="nameGateTitle">
     <div class="name-gate-card">
       <img src="/zyz-logo.svg" class="name-gate-logo" alt="zyz" />
-      <p class="eyebrow">SALA PRIVADA</p>
       <h1 id="nameGateTitle">Como devemos te chamar?</h1>
-      <p>Use um nome para aparecer na lista de membros da sala.</p>
+      <p>Esse nome aparece para quem estiver na sala com você.</p>
       <form id="nameForm" class="name-form">
-        <label for="displayNameInput">Seu nome</label>
+        <label for="displayNameInput">Seu nome ou apelido</label>
         <input id="displayNameInput" maxlength="24" autocomplete="nickname" required placeholder="Ex.: Ruan" />
-        <button class="primary-button wide" type="submit">Entrar no zyz</button>
+        <button class="primary-button wide" type="submit">Entrar</button>
       </form>
-      <small>Seu nome fica salvo somente neste navegador.</small>
+      <small>Fica salvo só neste navegador. Você pode trocar depois, nas configurações.</small>
     </div>
   </section>
 
   <div class="app-shell" id="appShell" data-locked="true">
     <nav class="server-rail" aria-label="Salas">
-      <button class="rail-button rail-brand active" aria-label="zyz"><img src="/zyz-icon.svg" alt="" /></button>
-      <button class="rail-button" id="railCreateRoom" aria-label="Criar nova sala" title="Criar nova sala">＋</button>
-      <div class="rail-spacer"></div>
-      <button class="rail-button" id="themeButton" aria-label="Alternar tema" title="Alternar tema">☼</button>
+      <button class="rail-button rail-brand" id="railBrand" type="button" aria-label="zyz"><img src="/zyz-icon.svg" alt="" /></button>
+      <button class="rail-button" id="railCreateRoom" type="button" aria-label="Criar nova sala" title="Criar nova sala"><svg class="i"><use href="#i-plus"/></svg></button>
     </nav>
 
-    <aside class="room-sidebar" aria-label="Controles da sala">
+    <aside class="room-sidebar" id="sidebar" aria-label="Controles da sala">
       <header class="sidebar-header">
-        <div class="brand-lockup"><img src="/zyz-icon.svg" alt="" /><div><strong id="appNameSidebar">zyz</strong><small id="roomLabel">Sala sem sala</small></div></div>
-        <button class="icon-button" id="sidebarHelp" aria-label="Ajuda" title="Ajuda">?</button>
+        <div class="brand-lockup"><img src="/zyz-icon.svg" alt="" /><div><strong>zyz</strong><small id="roomLabel">Sem sala</small></div></div>
+        <button class="icon-button drawer-close" id="sidebarClose" type="button" aria-label="Fechar menu"><svg class="i"><use href="#i-x"/></svg></button>
       </header>
       <div class="sidebar-scroll">
-        <button class="primary-button wide invite-friend-button" id="inviteFriendButton" type="button">↗ &nbsp; Convidar amigo</button>
+        <button class="primary-button wide" id="inviteFriendButton" type="button"><svg class="i"><use href="#i-link"/></svg>Convidar amigo</button>
         <section class="sidebar-section">
           <p class="sidebar-label">Canais</p>
-          <button class="channel-button active" id="stageChannel" type="button"><span class="channel-icon">#</span> palco</button>
-          <button class="channel-button" type="button" id="recordingsChannel"><span class="channel-icon">↓</span> gravações</button>
+          <button class="channel-button active" id="stageChannel" type="button"><svg class="i"><use href="#i-hash"/></svg>palco</button>
+          <button class="channel-button" type="button" id="recordingsChannel"><svg class="i"><use href="#i-download"/></svg>gravações<span class="count" id="recordingsCount" hidden>0</span></button>
         </section>
-        <section class="sidebar-section capture-controls">
+        <section class="sidebar-section capture-controls" aria-label="Captura">
           <p class="sidebar-label">Captura</p>
+          <p class="capture-note" id="captureUnsupported" hidden></p>
           <label class="field-label" for="sourceSelect">Fonte de vídeo
-            <span class="select-wrap"><span aria-hidden="true">▣</span><select id="sourceSelect" aria-label="Fonte de vídeo"><option value="screen">Tela inteira</option><option value="window">Janela específica</option><option value="tab">Aba do navegador</option></select></span>
+            <select id="sourceSelect"><option value="screen">Tela inteira</option><option value="window">Janela específica</option><option value="tab">Aba do navegador</option></select>
           </label>
-          <div class="field-label">Qualidade
-            <div class="segmented" id="qualityOptions" role="group" aria-label="Qualidade da captura">
-              <button type="button" data-quality="1080" class="active">1080p</button><button type="button" data-quality="720">720p</button><button type="button" data-quality="480">480p</button>
+          <div class="field-label" id="qualityLabel">Qualidade
+            <div class="segmented" id="qualityOptions" role="group" aria-labelledby="qualityLabel">
+              <button type="button" data-quality="1080" aria-pressed="true">1080p</button><button type="button" data-quality="720" aria-pressed="false">720p</button><button type="button" data-quality="480" aria-pressed="false">480p</button>
             </div>
           </div>
-          <label class="field-label" for="fpsRange"><span class="label-line">Taxa de quadros <b id="fpsValue">60 FPS</b></span><input id="fpsRange" type="range" min="15" max="60" step="15" value="60" /></label>
-          <label class="toggle-row forced-toggle" for="systemAudio"><span><b>Áudio do sistema</b><small>Solicitado automaticamente; confirme no navegador</small></span><input type="checkbox" id="systemAudio" checked disabled /></label>
-          <label class="toggle-row" for="microphone"><span><b>Microfone</b><small id="micState">Desativado</small></span><input type="checkbox" id="microphone" /></label>
+          <div class="field-label" id="fpsLabel">Taxa de quadros
+            <div class="segmented" id="fpsOptions" role="group" aria-labelledby="fpsLabel">
+              <button type="button" data-fps="15" aria-pressed="false">15 FPS</button><button type="button" data-fps="30" aria-pressed="false">30 FPS</button><button type="button" data-fps="60" aria-pressed="true">60 FPS</button>
+            </div>
+          </div>
+          <label class="toggle-row" for="systemAudioToggle"><span><b>Áudio do sistema</b><small>Pedido ao navegador. Marque “compartilhar áudio” no seletor</small></span><input type="checkbox" id="systemAudioToggle" checked /></label>
+          <label class="toggle-row" for="microphoneToggle"><span><b>Microfone</b><small id="micState">Desativado</small></span><input type="checkbox" id="microphoneToggle" /></label>
           <label class="toggle-row" for="cursorToggle"><span><b>Mostrar cursor</b><small>Inclui o ponteiro na captura</small></span><input type="checkbox" id="cursorToggle" checked /></label>
           <label class="field-label" for="formatSelect">Formato da gravação
-            <span class="select-wrap"><span aria-hidden="true">◈</span><select id="formatSelect" aria-label="Formato da gravação"><option value="webm-vp9">WebM (VP9 + Opus)</option><option value="webm-vp8">WebM (VP8 + Opus)</option><option value="webm">WebM compatível</option></select></span>
+            <select id="formatSelect"><option value="webm-vp9">WebM (VP9 + Opus)</option><option value="webm-vp8">WebM (VP8 + Opus)</option><option value="webm">WebM compatível</option></select>
           </label>
         </section>
       </div>
       <footer class="user-panel">
-        <div class="avatar" id="currentUserAvatar">V</div><div class="user-copy"><b id="currentUserName">Você</b><small id="sidebarStatus">Pronto para transmitir</small></div>
-        <button class="mini-icon" id="sidebarMicButton" aria-label="Alternar microfone" title="Alternar microfone">♩</button><button class="mini-icon" id="sidebarAudioButton" aria-label="Ativar áudio do sistema" title="Áudio do sistema">◉</button><button class="mini-icon" id="sidebarSettingsButton" aria-label="Abrir configurações de captura" title="Configurações de captura">⚙</button>
+        <div class="avatar" id="currentUserAvatar">V</div>
+        <div class="user-copy"><b id="currentUserName">Você</b><small id="sidebarStatus">Pronto para transmitir</small></div>
+        <button class="mini-icon" id="settingsButton" type="button" aria-label="Configurações" title="Configurações"><svg class="i"><use href="#i-gear"/></svg></button>
       </footer>
     </aside>
 
     <main class="main-column">
       <header class="channel-header">
-        <div class="channel-title"><span class="hash">#</span><b>palco</b><span>Captura Full HD com áudio</span></div>
-        <div class="header-actions"><button class="header-copy-button" id="headerCopyButton" type="button">↗ &nbsp; Copiar link</button><button class="members-toggle" id="membersToggleButton" type="button" aria-label="Abrir membros" aria-expanded="false">Membros</button><div class="status-pill" id="livePill"><i></i><span>Pronto para transmitir</span></div></div>
+        <button class="icon-button menu-button" id="menuButton" type="button" aria-label="Abrir menu" aria-expanded="false"><svg class="i"><use href="#i-menu"/></svg></button>
+        <div class="channel-title"><svg class="i hash"><use href="#i-hash"/></svg><b>palco</b></div>
+        <button class="room-chip" id="roomChip" type="button" aria-label="Copiar link da sala" disabled><span class="chip-label">Sala</span><b id="roomCode">——</b><svg class="i"><use href="#i-copy"/></svg><span class="chip-copy">Copiar link</span></button>
+        <div class="header-actions">
+          <div class="status-pill" id="livePill" role="status"><i></i><span id="livePillText">Pronto para transmitir</span></div>
+          <button class="icon-button members-toggle" id="membersToggleButton" type="button" aria-label="Abrir membros" aria-expanded="false"><svg class="i"><use href="#i-users"/></svg></button>
+        </div>
       </header>
+
       <div class="main-scroll">
-        <section class="stage" id="stageShell" aria-label="Palco de transmissão">
-          <video id="stage" autoplay playsinline muted></video>
-          <div class="stage-empty" id="stageEmpty"><div class="empty-icon">▣</div><h1 id="emptyTitle">Transmita sua tela</h1><p id="emptySubtitle">Compartilhe tela, janela ou aba com áudio. Quem entrar na sala assiste ao vivo.</p><div class="stage-steps" aria-label="Como começar"><span><b>1</b> Convide</span><span><b>2</b> Compartilhe</span><span><b>3</b> Grave se quiser</span></div><button class="primary-button" id="startButton" type="button">▶ &nbsp; Começar captura</button></div>
-          <div class="stage-badge stage-badge-left" id="stageModeLabel">PRÉVIA</div>
-          <div class="stage-badge stage-badge-right"><span id="qualityBadge">1920 × 1080</span><span>•</span><span id="fpsBadge">60 FPS</span></div>
-          <div class="stage-bottom-left"><span class="recording-dot" id="recordingIndicator"></span><span id="previewStatus">PRÉVIA</span><span class="timer" id="timer">00:00:00</span></div>
-          <label class="stage-volume" aria-label="Volume do áudio remoto">🔊 <input id="volumeRange" type="range" min="0" max="1" step="0.05" value="1" /></label>
-          <div class="stage-controls" aria-label="Controles de transmissão">
-            <button class="control-button" id="micButton" type="button" aria-label="Alternar microfone" title="Alternar microfone">♩</button>
-            <button class="control-button" id="systemAudioButton" type="button" aria-label="Alternar áudio do sistema" title="Áudio do sistema">◉</button>
-            <button class="control-button share-button" id="shareButton" type="button"><span>▣</span> Compartilhar tela</button>
-            <button class="control-button record-button" id="recordButton" type="button" disabled><span>●</span> Gravar</button>
-            <button class="control-button" id="downloadButton" type="button" disabled aria-label="Baixar última gravação" title="Baixar última gravação">↓</button>
-            <button class="control-button viewer-button" id="viewButton" type="button" hidden aria-label="Parar de assistir" title="Parar de assistir">↗ &nbsp; Parar de assistir</button>
-            <button class="control-button" id="fullscreenButton" type="button" aria-label="Tela cheia" title="Tela cheia">⛶</button>
-            <button class="control-button end-button" id="endButton" type="button" disabled aria-label="Encerrar transmissão" title="Encerrar transmissão">↪</button>
+        <section class="stage" id="stageShell" aria-label="Palco de transmissão" data-mode="empty">
+          <video id="stage" autoplay muted playsinline></video>
+          <div class="stage-empty" id="stageEmpty">
+            <div class="empty-icon"><svg class="i"><use href="#i-screen"/></svg></div>
+            <h2 id="emptyTitle">Transmita sua tela</h2>
+            <p id="emptySubtitle">Compartilhe tela, janela ou aba com áudio. Quem entrar na sala assiste ao vivo.</p>
+            <div class="spinner" id="stageSpinner" hidden></div>
+            <div class="stage-steps" id="stageSteps" aria-label="Como começar"><span><b>1</b>Convide</span><span><b>2</b>Compartilhe</span><span><b>3</b>Grave se quiser</span></div>
+            <button class="secondary-button" id="retryButton" type="button" hidden>Tentar conectar de novo</button>
           </div>
-          <div class="audio-activation" id="audioActivation" hidden><button class="secondary-button" id="activateAudio" type="button">🔊 Clique para ativar o som</button></div>
+          <div class="stage-badge stage-badge-left" id="stageModeLabel" hidden>TRANSMISSÃO AO VIVO</div>
+          <div class="stage-badge stage-badge-right" id="qualityGroup" hidden><span id="qualityBadge">—</span><span aria-hidden="true">•</span><span id="fpsBadge">—</span></div>
+          <div class="stage-rec" id="recordingIndicator" hidden><i></i><span>REC</span><span class="timer" id="timer">00:00:00</span></div>
+          <label class="stage-volume" id="volumeBox" hidden><svg class="i"><use href="#i-volume"/></svg><span class="sr-only">Volume</span><input id="volumeRange" type="range" min="0" max="1" step="0.05" value="1" /></label>
+          <button class="tap-to-play" id="tapToPlay" type="button" hidden><svg class="i"><use href="#i-eye"/></svg>Toque para iniciar o vídeo</button>
+          <div class="dock" id="dock" role="toolbar" aria-label="Controles da transmissão">
+            <button class="dock-button" id="micButton" type="button" aria-label="Ligar microfone" aria-pressed="false" title="Microfone"><svg class="i"><use href="#i-mic-off"/></svg></button>
+            <button class="dock-button" id="systemAudioButton" type="button" aria-label="Áudio do sistema" aria-pressed="true" title="Áudio do sistema"><svg class="i"><use href="#i-volume"/></svg></button>
+            <button class="dock-button share-button" id="shareButton" type="button"><svg class="i"><use href="#i-screen"/></svg><span>Compartilhar tela</span></button>
+            <button class="dock-button record-button" id="recordButton" type="button" disabled><svg class="i"><use href="#i-record"/></svg><span>Gravar</span></button>
+            <button class="dock-button" id="downloadButton" type="button" disabled aria-label="Baixar última gravação" title="Baixar última gravação"><svg class="i"><use href="#i-download"/></svg></button>
+            <button class="dock-button sound-button" id="soundButton" type="button" hidden><svg class="i"><use href="#i-volume"/></svg><span>Ativar som</span></button>
+            <button class="dock-button" id="viewButton" type="button" hidden aria-label="Parar de assistir" title="Parar de assistir"><svg class="i"><use href="#i-eye-off"/></svg><span>Parar de assistir</span></button>
+            <button class="dock-button" id="pipButton" type="button" hidden aria-label="Imagem sobre imagem" title="Imagem sobre imagem"><svg class="i"><use href="#i-pip"/></svg></button>
+            <button class="dock-button" id="fullscreenButton" type="button" aria-label="Tela cheia" title="Tela cheia"><svg class="i"><use href="#i-expand"/></svg></button>
+          </div>
         </section>
+
         <section class="stats-grid" aria-label="Estatísticas da transmissão">
-          <div class="stat-card"><small>RESOLUÇÃO</small><strong id="resolutionMetric">—</strong><span>getSettings()</span></div>
-          <div class="stat-card"><small>QUADROS</small><strong id="fpsMetric">—</strong><span>taxa atual</span></div>
-          <div class="stat-card"><small>ÁUDIO</small><strong id="audioMetric">Desligado</strong><span id="audioSub">Nenhuma fonte</span></div>
-          <div class="stat-card"><small>GRAVAÇÃO</small><strong id="recordingMetric">Pronta</strong><span id="recordingSub">WebM • VP9</span></div>
+          <div class="stat-card"><small>Resolução</small><strong id="resolutionMetric">—</strong><span id="resolutionSub">Sem transmissão</span></div>
+          <div class="stat-card"><small>Quadros</small><strong id="fpsMetric">—</strong><span id="fpsSub">Sem transmissão</span></div>
+          <div class="stat-card"><small>Áudio</small><strong id="audioMetric">Desligado</strong><span id="audioSub">Nenhuma fonte</span></div>
+          <div class="stat-card"><small>Gravação</small><strong id="recordingMetric">Pronta</strong><span id="recordingSub">WebM</span></div>
         </section>
       </div>
     </main>
 
-    <aside class="members-panel" aria-label="Membros e convite">
-      <header class="members-header"><b id="membersTitle">Membros — 1</b><div class="members-actions"><button class="icon-button members-close" id="membersCloseButton" type="button" aria-label="Fechar membros" title="Fechar membros">×</button><button class="icon-button" id="leaveRoomButton" aria-label="Sair da sala" title="Sair da sala">↪</button></div></header>
+    <aside class="members-panel" id="membersPanel" aria-label="Membros e convite">
+      <header class="members-header"><b id="membersTitle">Membros — 1</b>
+        <div class="members-actions">
+          <button class="icon-button" id="leaveRoomButton" type="button" aria-label="Sair da sala" title="Sair da sala" disabled><svg class="i"><use href="#i-leave"/></svg></button>
+          <button class="icon-button drawer-close" id="membersClose" type="button" aria-label="Fechar membros"><svg class="i"><use href="#i-x"/></svg></button>
+        </div>
+      </header>
       <div class="members-scroll">
         <section class="member-list" aria-label="Membros">
-          <div class="member-row"><div class="avatar" id="memberSelfAvatar">V</div><div><b id="memberSelfName">Você</b><small id="youRole">Pronto para transmitir</small></div><span class="member-tag" id="youTag">VOCÊ</span></div>
-          <div class="member-row waiting" id="guestMember"><div class="avatar muted-avatar">?</div><div><b id="guestName">Aguardando alguém</b><small id="guestState">Crie uma sala para convidar</small></div></div>
+          <div class="member-row" id="selfMember"><div class="avatar" id="memberSelfAvatar">V</div><div class="member-copy"><b id="memberSelfName">Você</b><small id="selfState">Pronto</small></div><button class="icon-button small" id="editNameButton" type="button" aria-label="Alterar meu nome" title="Alterar meu nome"><svg class="i"><use href="#i-edit"/></svg></button></div>
+          <div class="member-row waiting" id="peerMember"><div class="avatar muted-avatar" id="peerAvatar">?</div><div class="member-copy"><b id="peerName">Aguardando alguém</b><small id="peerState">Crie uma sala para convidar</small></div></div>
         </section>
         <section class="invite-section">
           <p class="sidebar-label">Convite</p>
-          <div class="invite-code-row"><input id="roomInput" aria-label="Código da sala" placeholder="Código da sala" maxlength="12" autocomplete="off" /><button class="secondary-button compact" id="joinRoomButton" type="button">Entrar</button></div>
-          <button class="primary-button wide" id="createRoomButton" type="button">＋ Criar nova sala</button>
-          <div class="invite-link-row" id="inviteBox" hidden><input id="inviteLink" readonly aria-label="Link da sala" /><button class="secondary-button compact copy-button" id="copyInviteButton" type="button" aria-label="Copiar link da sala">▣</button></div>
-          <small class="invite-status" id="roomStatus">Nenhuma sala conectada</small>
+          <div class="invite-code-row"><input id="roomInput" aria-label="Código da sala" placeholder="Código da sala" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" /><button class="secondary-button compact" id="joinRoomButton" type="button">Entrar</button></div>
+          <button class="primary-button wide" id="createRoomButton" type="button"><svg class="i"><use href="#i-plus"/></svg>Criar nova sala</button>
+          <div class="invite-link-row" id="inviteBox" hidden><input id="inviteLink" readonly aria-label="Link da sala" /><button class="secondary-button compact" id="copyInviteButton" type="button" aria-label="Copiar link da sala"><svg class="i"><use href="#i-copy"/></svg></button></div>
+          <small class="invite-status" id="roomStatus" role="status">Nenhuma sala conectada</small>
         </section>
         <section class="activity-section">
           <div class="activity-heading"><p class="sidebar-label">Atividade</p><button class="text-button" id="clearLogButton" type="button">Limpar</button></div>
-          <div id="activityList" class="activity-list"><div class="activity-empty">Nenhuma atividade ainda.</div></div>
+          <div id="activityList" class="activity-list" aria-live="polite"><div class="activity-empty">Nenhuma atividade ainda.</div></div>
         </section>
       </div>
-      <p class="privacy-note">⌁ A captura acontece no seu navegador. O vídeo vai direto para quem entrou na sala.</p>
+      <p class="privacy-note">A captura acontece no seu navegador. O vídeo vai direto para quem entrou na sala.</p>
     </aside>
+    <div class="scrim" id="scrim" hidden></div>
   </div>
-  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+  <dialog class="dialog" id="settingsDialog" aria-labelledby="settingsTitle">
+    <form method="dialog" id="settingsForm">
+      <h2 id="settingsTitle">Configurações</h2>
+      <label class="field-label" for="settingsNameInput">Seu nome ou apelido<input id="settingsNameInput" maxlength="24" autocomplete="nickname" required /></label>
+      <p class="dialog-note">O nome fica salvo só neste navegador e aparece para quem está na sala.</p>
+      <div class="dialog-actions"><button class="secondary-button" type="button" id="settingsCancel">Cancelar</button><button class="primary-button" type="submit">Salvar</button></div>
+    </form>
+  </dialog>
+  <dialog class="dialog" id="recordingsDialog" aria-labelledby="recordingsTitle">
+    <h2 id="recordingsTitle">Gravações desta sessão</h2>
+    <div id="recordingsList" class="recordings-list"></div>
+    <p class="dialog-note">As gravações ficam só na memória do navegador e somem ao fechar a aba. Baixe as que quiser guardar.</p>
+    <div class="dialog-actions"><button class="primary-button" type="button" id="recordingsClose">Fechar</button></div>
+  </dialog>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite" aria-atomic="false"></div>
+  <script src="lib.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -6,8 +6,12 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "lint": "node --check app.js && node --check server.js",
-    "build": "node --check app.js && node --check server.js",
-    "test": "node --test tests/smoke.test.js"
+    "lint": "node --check lib.js && node --check app.js && node --check server.js && node --check tests/lib.test.js && node --check tests/server.test.js && node --check tests/e2e.test.js",
+    "build": "node --check lib.js && node --check app.js && node --check server.js",
+    "test": "node --test tests/lib.test.js tests/server.test.js",
+    "test:e2e": "node --test --test-concurrency=1 tests/e2e.test.js"
+  },
+  "engines": {
+    "node": ">=18"
   }
 }

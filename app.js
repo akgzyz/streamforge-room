@@ -1,209 +1,976 @@
-const APP_NAME = 'zyz';
-const DISPLAY_NAME_KEY = 'zyz-display-name';
-const VOLUME_KEY = 'zyz-volume';
-const $ = selector => document.querySelector(selector);
+'use strict';
+(() => {
+  const lib = window.zyzLib;
+  const { cleanRoom, isValidRoom, generateRoomCode, generateClientId, formatTime, formatBytes, pickMime, supportedFormats, bitrateFor, videoConstraints, memberState } = lib;
 
-const state = {
-  displayStream: null, micStream: null, mixedStream: null, audioContext: null,
-  recorder: null, chunks: [], lastBlob: null, recordingStartedAt: 0, timerId: null,
-  quality: 1080, fps: 60, roomId: null, role: null, clientId: null,
-  signalSource: null, peerPresent: false, peerConnection: null, pendingCandidates: [],
-  remoteStream: null, negotiating: false, renegotiate: false, rtcConfig: null,
-  reconnectTimer: null, activityKeys: new Set(), activities: [], previewMuted: true,
-  displayName: '', peerName: '', systemAudio: true, capturePending: false, lastSignalFailureAt: 0,
-  reconnectAttempts: 0, controlsTimerId: null, viewingPaused: false
-};
+  const NAME_KEY = 'zyz-display-name';
+  const VOLUME_KEY = 'zyz-volume';
+  const PREFS_KEY = 'zyz-prefs';
+  const MAX_RESTARTS = 4;
+  const HIDE_CONTROLS_MS = 3000;
+  const MAX_RECORDINGS = 5;
 
-const els = {
-  nameGate: $('#nameGate'), nameForm: $('#nameForm'), displayNameInput: $('#displayNameInput'), appShell: $('#appShell'), sidebarHelp: $('#sidebarHelp'), stageChannel: $('#stageChannel'), recordingsChannel: $('#recordingsChannel'), railBrand: document.querySelector('.rail-brand'),
-  currentUserName: $('#currentUserName'), currentUserAvatar: $('#currentUserAvatar'), memberSelfName: $('#memberSelfName'), memberSelfAvatar: $('#memberSelfAvatar'), appNameSidebar: $('#appNameSidebar'), roomLabel: $('#roomLabel'),
-  stage: $('#stage'), stageShell: $('#stageShell'), stageEmpty: $('#stageEmpty'), emptyTitle: $('#emptyTitle'), emptySubtitle: $('#emptySubtitle'),
-  start: $('#startButton'), share: $('#shareButton'), end: $('#endButton'), record: $('#recordButton'), download: $('#downloadButton'),
-  timer: $('#timer'), qualityBadge: $('#qualityBadge'), fpsBadge: $('#fpsBadge'), resolutionMetric: $('#resolutionMetric'), fpsMetric: $('#fpsMetric'),
-  audioMetric: $('#audioMetric'), audioSub: $('#audioSub'), recordingMetric: $('#recordingMetric'), recordingSub: $('#recordingSub'),
-  livePill: $('#livePill'), membersToggle: $('#membersToggleButton'), membersClose: $('#membersCloseButton'), sidebarStatus: $('#sidebarStatus'), youRole: $('#youRole'), youTag: $('#youTag'), previewStatus: $('#previewStatus'),
-  stageModeLabel: $('#stageModeLabel'), recordingIndicator: $('#recordingIndicator'), activity: $('#activityList'), microphone: $('#microphone'), micState: $('#micState'),
-  systemAudio: $('#systemAudio'), cursor: $('#cursorToggle'), source: $('#sourceSelect'), format: $('#formatSelect'), fpsRange: $('#fpsRange'), fpsValue: $('#fpsValue'),
-  micButton: $('#micButton'), sidebarMicButton: $('#sidebarMicButton'), sidebarAudioButton: $('#sidebarAudioButton'), sidebarSettingsButton: $('#sidebarSettingsButton'), systemAudioButton: $('#systemAudioButton'), viewButton: $('#viewButton'), fullscreen: $('#fullscreenButton'),
-  audioActivation: $('#audioActivation'), activateAudio: $('#activateAudio'), roomInput: $('#roomInput'), createRoom: $('#createRoomButton'), joinRoom: $('#joinRoomButton'),
-  railCreateRoom: $('#railCreateRoom'), inviteFriend: $('#inviteFriendButton'), headerCopy: $('#headerCopyButton'), leaveRoom: $('#leaveRoomButton'), inviteBox: $('#inviteBox'), inviteLink: $('#inviteLink'), copyInvite: $('#copyInviteButton'),
-  roomStatus: $('#roomStatus'), membersTitle: $('#membersTitle'), guestMember: $('#guestMember'), guestName: $('#guestName'), guestState: $('#guestState'),
-  clearLog: $('#clearLogButton'), theme: $('#themeButton'), toastRegion: $('#toastRegion')
-};
+  // ---------- util ----------
+  const $ = id => document.getElementById(id);
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function readStorage(key) { try { return localStorage.getItem(key); } catch { return null; } }
+  function writeStorage(key, value) { try { localStorage.setItem(key, value); } catch { /* armazenamento bloqueado: segue sem salvar */ } }
+  function readJson(key) { try { return JSON.parse(readStorage(key) || '{}') || {}; } catch { return {}; } }
 
-function showToast(message, kind = '') { const toast = document.createElement('div'); toast.className = `toast ${kind}`; toast.textContent = message; els.toastRegion.append(toast); setTimeout(() => toast.remove(), 4200); }
-function formatTime(seconds) { const h = String(Math.floor(seconds / 3600)).padStart(2, '0'); const m = String(Math.floor(seconds / 60) % 60).padStart(2, '0'); const s = String(seconds % 60).padStart(2, '0'); return `${h}:${m}:${s}`; }
-function updateTimer() { els.timer.textContent = formatTime(Math.floor((Date.now() - state.recordingStartedAt) / 1000)); }
-function logActivity(message, icon = '•', key = message) {
-  if (state.activityKeys.has(key)) return;
-  state.activityKeys.add(key); state.activities.unshift({ message, icon, time: 'agora' }); state.activities = state.activities.slice(0, 50);
-  els.activity.replaceChildren();
-  if (!state.activities.length) { const empty = document.createElement('div'); empty.className = 'activity-empty'; empty.textContent = 'Nenhuma atividade ainda.'; els.activity.append(empty); return; }
-  for (const item of state.activities) { const row = document.createElement('div'); row.className = 'activity-item'; const icon = document.createElement('span'); icon.className = 'activity-icon'; icon.textContent = item.icon; const text = document.createElement('span'); text.textContent = item.message; const time = document.createElement('time'); time.textContent = item.time; row.append(icon, text, time); els.activity.append(row); }
-}
-function setStatus(text, active = false) { els.livePill.classList.toggle('live', active); els.livePill.querySelector('span').textContent = text; els.sidebarStatus.textContent = text; els.youRole.textContent = text; }
-function initials(name) { return name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase() || 'V'; }
-function applyDisplayName(name) { state.displayName = name; const short = initials(name); document.title = `${APP_NAME} — Sala de transmissão`; els.appNameSidebar.textContent = APP_NAME; els.currentUserName.textContent = name; els.currentUserAvatar.textContent = short; els.memberSelfName.textContent = name; els.memberSelfAvatar.textContent = short; }
-function unlockApp() { els.nameGate.hidden = true; els.appShell.dataset.locked = 'false'; }
-function saveDisplayName(event) { event.preventDefault(); const name = els.displayNameInput.value.trim().replace(/\s+/g, ' ').slice(0, 24); if (!name) return; localStorage.setItem(DISPLAY_NAME_KEY, name); applyDisplayName(name); unlockApp(); initializeRoomFromUrl(); }
-function setRoomPresence(text, connected = false, name = state.peerName || 'Pessoa na sala') { els.guestState.textContent = text; els.guestName.textContent = connected ? name : 'Aguardando alguém'; els.guestMember.classList.toggle('waiting', !connected); els.membersTitle.textContent = `Membros — ${state.peerPresent ? 2 : 1}`; }
-function setMembersPanelOpen(open) { els.appShell.classList.toggle('members-open', open); els.membersToggle.setAttribute('aria-expanded', String(open)); }
-function toggleMembersPanel() { setMembersPanelOpen(!els.appShell.classList.contains('members-open')); }
-function focusStage() { els.stageShell.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
-function showHelp() { showToast('Escolha a qualidade, clique em Compartilhar tela e confirme áudio no seletor do navegador.'); }
-function showRecordings() { els.activity.closest('.activity-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); showToast(state.lastBlob ? 'A última gravação está pronta no botão Baixar.' : 'Nenhuma gravação foi criada nesta sessão.'); }
-function openCaptureSettings() { document.querySelector('.capture-controls')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); showToast('Configurações de captura abertas na barra lateral.'); }
-function syncStatus() {
-  if (state.recorder?.state === 'recording') return setStatus('Gravando', true);
-  if (state.displayStream) return setStatus('Ao vivo', true);
-  if (state.remoteStream) return setStatus('Assistindo', true);
-  if (state.roomId) return setStatus(state.peerPresent ? 'Aguardando transmissão' : 'Aguardando alguém entrar', false);
-  setStatus('Pronto para transmitir', false);
-}
-function clearControlsTimer() { clearTimeout(state.controlsTimerId); state.controlsTimerId = null; }
-function setStageControlsVisible(visible) { els.stageShell.classList.toggle('controls-hidden', !visible); }
-function revealStageControls() {
-  if (!els.stageShell.classList.contains('controls-autohide')) return;
-  clearControlsTimer(); setStageControlsVisible(true);
-  state.controlsTimerId = setTimeout(() => setStageControlsVisible(false), 2600);
-}
-function enableStageAutoHide() { els.stageShell.classList.add('controls-autohide'); revealStageControls(); }
-function disableStageAutoHide() { clearControlsTimer(); els.stageShell.classList.remove('controls-autohide', 'controls-hidden'); }
-function setStageEmpty(title = 'Sua prévia aparece aqui', subtitle = 'Compartilhe uma tela, janela ou aba para começar.') { disableStageAutoHide(); els.stageShell.classList.remove('has-media'); els.stage.srcObject = null; els.stageEmpty.hidden = false; els.emptyTitle.textContent = title; els.emptySubtitle.textContent = subtitle; els.audioActivation.hidden = true; els.viewButton.hidden = true; }
-function showStageStream(stream, mode) {
-  state.remoteStream = mode === 'remote' ? stream : null; state.viewingPaused = false; els.stage.srcObject = stream; els.stageShell.classList.add('has-media'); els.stageEmpty.hidden = true; els.viewButton.hidden = mode !== 'remote'; els.viewButton.textContent = '↗  Parar de assistir'; els.viewButton.setAttribute('aria-label', 'Parar de assistir'); els.viewButton.title = 'Parar de assistir'; enableStageAutoHide();
-  els.stageModeLabel.textContent = mode === 'remote' ? 'TRANSMISSÃO AO VIVO' : 'PRÉVIA'; els.stage.muted = mode !== 'remote' || state.previewMuted; els.stage.volume = Number(localStorage.getItem(VOLUME_KEY) || 1);
-  els.stage.play().then(() => { if (mode === 'remote') els.audioActivation.hidden = true; }).catch(error => {
-    if (mode === 'remote') els.audioActivation.hidden = false;
-    if (error?.name !== 'NotAllowedError') showToast('O vídeo foi recebido, mas o navegador não iniciou a reprodução automaticamente.', 'error');
+  const prefs = Object.assign({ quality: 1080, fps: 60, source: 'screen', systemAudio: true, mic: false, cursor: true, format: 'webm-vp9' }, readJson(PREFS_KEY));
+  const savePrefs = () => writeStorage(PREFS_KEY, JSON.stringify(prefs));
+
+  const els = {};
+  [
+    'nameGate', 'nameForm', 'displayNameInput', 'appShell', 'railBrand', 'railCreateRoom', 'sidebar', 'sidebarClose', 'roomLabel', 'inviteFriendButton', 'stageChannel', 'recordingsChannel', 'recordingsCount',
+    'captureUnsupported', 'sourceSelect', 'qualityOptions', 'fpsOptions', 'systemAudioToggle', 'microphoneToggle', 'micState', 'cursorToggle', 'formatSelect',
+    'currentUserAvatar', 'currentUserName', 'sidebarStatus', 'settingsButton', 'menuButton', 'roomChip', 'roomCode', 'livePill', 'livePillText', 'membersToggleButton',
+    'stageShell', 'stage', 'stageEmpty', 'emptyTitle', 'emptySubtitle', 'stageSpinner', 'stageSteps', 'retryButton', 'stageModeLabel', 'qualityGroup', 'qualityBadge', 'fpsBadge',
+    'recordingIndicator', 'timer', 'volumeBox', 'volumeRange', 'tapToPlay', 'dock', 'micButton', 'systemAudioButton', 'shareButton', 'recordButton', 'downloadButton', 'soundButton', 'viewButton', 'pipButton', 'fullscreenButton',
+    'resolutionMetric', 'resolutionSub', 'fpsMetric', 'fpsSub', 'audioMetric', 'audioSub', 'recordingMetric', 'recordingSub',
+    'membersPanel', 'membersTitle', 'leaveRoomButton', 'membersClose', 'selfMember', 'memberSelfAvatar', 'memberSelfName', 'selfState', 'editNameButton', 'peerMember', 'peerAvatar', 'peerName', 'peerState',
+    'roomInput', 'joinRoomButton', 'createRoomButton', 'inviteBox', 'inviteLink', 'copyInviteButton', 'roomStatus', 'activityList', 'clearLogButton', 'scrim',
+    'settingsDialog', 'settingsForm', 'settingsNameInput', 'settingsCancel', 'recordingsDialog', 'recordingsList', 'recordingsClose', 'toastRegion'
+  ].forEach(id => { els[id] = $(id); if (!els[id]) console.error(`zyz: elemento #${id} não encontrado no HTML`); });
+  const video = els.stage;
+
+  const canCapture = Boolean(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+  const pipSupported = Boolean(document.pictureInPictureEnabled && typeof video.requestPictureInPicture === 'function');
+  const fullscreenSupported = Boolean(els.stageShell.requestFullscreen || els.stageShell.webkitRequestFullscreen);
+
+  // ---------- estado ----------
+  const state = {
+    name: '', clientId: generateClientId(), roomId: null, role: null, announcedRoom: null,
+    // sinalização
+    es: null, sigGen: 0, signalOnline: false, sigRetries: 0, sigTimer: null, sendChain: Promise.resolve(), lastSignalFailureAt: 0,
+    // par e conexão
+    peer: null, pairPending: null, earlySignals: [], rtc: null, rtcGen: 0, rtcConfig: null,
+    // palco
+    mode: 'empty', stageHasFrames: false, remoteFrames: false, viewingPaused: false, soundOn: false, needsGesture: false, playAttempt: 0, pseudoFullscreen: false,
+    stats: { width: 0, height: 0, fps: 0 }, lastFrameCount: 0, lastFrameAt: 0, hideTimer: null,
+    // captura
+    capturePending: false, display: null, out: null, audio: null, micStream: null,
+    // gravação
+    recorder: null, recStart: 0, recordings: [], recordingSource: null,
+    // interface
+    activities: [], lastPresenceKey: '', creatingRoom: false
+  };
+
+  // ---------- avisos e atividade ----------
+  function showToast(message, kind = '') {
+    const toast = document.createElement('div');
+    toast.className = `toast ${kind}`.trim();
+    toast.textContent = message;
+    els.toastRegion.append(toast);
+    while (els.toastRegion.children.length > 3) els.toastRegion.firstElementChild.remove();
+    setTimeout(() => toast.remove(), kind === 'error' ? 6500 : 4200);
+  }
+
+  function relativeTime(at) {
+    const seconds = Math.floor((Date.now() - at) / 1000);
+    if (seconds < 10) return 'agora';
+    if (seconds < 60) return `há ${seconds} s`;
+    const minutes = Math.floor(seconds / 60);
+    return minutes < 60 ? `há ${minutes} min` : `há ${Math.floor(minutes / 60)} h`;
+  }
+  function renderActivity() {
+    els.activityList.replaceChildren();
+    if (!state.activities.length) {
+      const empty = document.createElement('div'); empty.className = 'activity-empty'; empty.textContent = 'Nenhuma atividade ainda.'; els.activityList.append(empty); return;
+    }
+    for (const item of state.activities) {
+      const row = document.createElement('div'); row.className = `activity-item ${item.kind}`.trim();
+      const dot = document.createElement('i'); const text = document.createElement('span'); text.textContent = item.message;
+      const time = document.createElement('time'); time.textContent = relativeTime(item.at);
+      row.append(dot, text, time); els.activityList.append(row);
+    }
+  }
+  function logActivity(message, kind = '') {
+    const last = state.activities[0];
+    if (last && last.message === message && Date.now() - last.at < 3000) return; // evita repetição seguida
+    state.activities.unshift({ message, kind, at: Date.now() });
+    state.activities.length = Math.min(state.activities.length, 50);
+    renderActivity();
+  }
+
+  // ---------- nome ----------
+  function initials(name) { return name.split(/\s+/).map(part => part[0] || '').join('').slice(0, 2).toUpperCase() || 'V'; }
+  function applyName(name) {
+    state.name = name;
+    const short = initials(name);
+    els.currentUserName.textContent = name; els.currentUserAvatar.textContent = short;
+    els.memberSelfName.textContent = name; els.memberSelfAvatar.textContent = short;
+    render();
+  }
+  function unlockApp() { els.nameGate.hidden = true; els.appShell.dataset.locked = 'false'; }
+  function saveName(raw) {
+    const name = lib.cleanName(raw, '');
+    if (!name) return false;
+    writeStorage(NAME_KEY, name); applyName(name); return true;
+  }
+
+  // ---------- estado derivado e interface ----------
+  function connection() { return !state.roomId ? 'none' : !state.peer ? 'alone' : state.rtc ? state.rtc.conn : 'connecting'; }
+  function isWatching() { return state.mode === 'remote' && state.remoteFrames && !state.viewingPaused; }
+  function presenceState() { return state.out ? 'sharing' : isWatching() ? 'watching' : 'idle'; }
+  function hasOutgoingAudio() { return Boolean(state.audio && ((state.audio.hasSystem && prefs.systemAudio) || state.micStream)); }
+  function recordSource() { return state.out || (isWatching() && state.rtc ? state.rtc.remoteStream : null); }
+
+  function pillInfo() {
+    const conn = connection();
+    if (state.recorder && state.recorder.state === 'recording') return ['Gravando', 'live'];
+    if (state.roomId && !state.signalOnline) return ['Reconectando…', 'warn'];
+    if (state.out) return state.roomId ? ['Ao vivo', 'live'] : ['Prévia local', 'live'];
+    if (isWatching()) return ['Assistindo', 'live'];
+    if (!state.roomId) return ['Pronto para transmitir', ''];
+    if (!state.peer) return ['Aguardando alguém entrar', ''];
+    if (conn === 'failed') return ['Sem conexão', 'error'];
+    if (conn === 'reconnecting') return ['Reconectando…', 'warn'];
+    if (conn === 'connecting') return ['Conectando…', 'warn'];
+    if (state.viewingPaused) return ['Transmissão pausada', ''];
+    if (state.peer.state === 'sharing') return ['Conectando à transmissão…', 'warn'];
+    return ['Aguardando transmissão', ''];
+  }
+
+  function renderPresence() {
+    const conn = connection();
+    const signalOnline = !state.roomId || state.signalOnline;
+    const connectionForLabel = state.peer ? conn : 'connected';
+    const selfLabel = !state.roomId && !state.out ? 'Pronto' : memberState({ sharing: Boolean(state.out), watching: isWatching(), signalOnline, connection: connectionForLabel, isSelf: true });
+    els.selfState.textContent = selfLabel;
+    els.selfMember.dataset.state = state.out ? 'sharing' : isWatching() ? 'watching' : 'idle';
+    if (state.peer) {
+      els.peerName.textContent = state.peer.name; els.peerAvatar.textContent = initials(state.peer.name);
+      els.peerState.textContent = memberState({ signalOnline, connection: conn, peerState: state.peer.state, isSelf: false });
+      els.peerMember.classList.remove('waiting'); els.peerMember.dataset.state = state.peer.state;
+    } else {
+      els.peerName.textContent = 'Aguardando alguém'; els.peerAvatar.textContent = '?';
+      els.peerState.textContent = state.roomId ? 'Envie o link da sala para convidar' : 'Crie uma sala para convidar';
+      els.peerMember.classList.add('waiting'); els.peerMember.dataset.state = 'idle';
+    }
+    els.membersTitle.textContent = `Membros — ${state.peer ? 2 : 1}`;
+    const [text, kind] = pillInfo();
+    els.livePillText.textContent = text; els.livePill.dataset.kind = kind; els.sidebarStatus.textContent = text;
+    els.livePill.classList.toggle('live', kind === 'live');
+  }
+
+  function renderRoom() {
+    const inRoom = Boolean(state.roomId);
+    els.roomLabel.textContent = inRoom ? `Sala ${state.roomId}` : 'Sem sala';
+    els.roomCode.textContent = inRoom ? state.roomId : '——';
+    els.roomChip.disabled = !inRoom;
+    els.inviteBox.hidden = !inRoom; els.leaveRoomButton.disabled = !inRoom;
+    els.inviteLink.value = inRoom ? roomInvite(state.roomId) : '';
+    if (document.activeElement !== els.roomInput) els.roomInput.value = inRoom ? state.roomId : els.roomInput.value;
+  }
+
+  function renderSettings() {
+    els.qualityOptions.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.quality) === prefs.quality)));
+    els.fpsOptions.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(Number(button.dataset.fps) === prefs.fps)));
+    els.sourceSelect.value = prefs.source; els.systemAudioToggle.checked = prefs.systemAudio; els.cursorToggle.checked = prefs.cursor;
+    els.microphoneToggle.checked = Boolean(state.micStream) || (!state.out && prefs.mic);
+    els.micState.textContent = state.micStream ? 'Microfone ativo' : prefs.mic ? 'Será ligado ao compartilhar' : 'Desativado';
+    if ([...els.formatSelect.options].some(option => option.value === prefs.format)) els.formatSelect.value = prefs.format;
+    els.captureUnsupported.hidden = canCapture;
+    if (!canCapture) els.captureUnsupported.textContent = unsupportedMessage();
+  }
+
+  function unsupportedMessage() {
+    return window.isSecureContext === false
+      ? 'A captura de tela exige uma conexão segura (HTTPS). Abra o endereço https do zyz.'
+      : 'Este aparelho ou navegador não permite compartilhar a tela. Você pode assistir às transmissões. Para transmitir, use Chrome, Edge ou Firefox no computador.';
+  }
+
+  function setButton(button, { icon, label, text, pressed, hidden, disabled, title }) {
+    if (hidden !== undefined) button.hidden = hidden;
+    if (disabled !== undefined) button.disabled = disabled;
+    if (icon) button.querySelector('use')?.setAttribute('href', `#${icon}`);
+    if (text !== undefined) { const span = button.querySelector('span'); if (span) span.textContent = text; }
+    if (label) button.setAttribute('aria-label', label);
+    if (title !== undefined) button.title = title;
+    if (pressed !== undefined) { button.setAttribute('aria-pressed', String(pressed)); button.classList.toggle('active', pressed); }
+  }
+
+  function renderControls() {
+    const sharing = Boolean(state.out);
+    const peerSharing = state.peer?.state === 'sharing';
+    const remote = state.mode === 'remote';
+    setButton(els.shareButton, {
+      hidden: !canCapture, icon: sharing ? 'i-stop' : 'i-screen', text: sharing ? 'Parar transmissão' : state.capturePending ? 'Escolha uma fonte…' : 'Compartilhar tela',
+      label: sharing ? 'Parar transmissão' : 'Compartilhar tela', disabled: state.capturePending || (!sharing && peerSharing),
+      title: !sharing && peerSharing ? `${state.peer.name} já está transmitindo` : sharing ? 'Parar transmissão' : 'Compartilhar tela'
+    });
+    els.shareButton.classList.toggle('stop', sharing);
+    const micOn = Boolean(state.micStream);
+    setButton(els.micButton, { hidden: !canCapture, icon: micOn ? 'i-mic' : 'i-mic-off', label: micOn ? 'Desligar microfone' : 'Ligar microfone', pressed: micOn });
+    setButton(els.systemAudioButton, { hidden: !canCapture, icon: prefs.systemAudio ? 'i-volume' : 'i-volume-off', label: prefs.systemAudio ? 'Desativar áudio do sistema' : 'Ativar áudio do sistema', pressed: prefs.systemAudio });
+    const recording = state.recorder && state.recorder.state === 'recording';
+    setButton(els.recordButton, { disabled: !recording && !recordSource(), text: recording ? 'Parar gravação' : 'Gravar', label: recording ? 'Parar gravação' : 'Gravar', icon: recording ? 'i-stop' : 'i-record' });
+    els.recordButton.classList.toggle('active', Boolean(recording));
+    setButton(els.downloadButton, { disabled: !state.recordings.length });
+    const peerHasAudio = Boolean(state.peer?.audio);
+    setButton(els.soundButton, { hidden: !(remote && peerHasAudio && video.muted && state.stageHasFrames) });
+    const canToggleView = (remote || state.viewingPaused) && !sharing && Boolean(state.peer);
+    setButton(els.viewButton, { hidden: !canToggleView, icon: state.viewingPaused ? 'i-eye' : 'i-eye-off', text: state.viewingPaused ? 'Voltar a assistir' : 'Parar de assistir', label: state.viewingPaused ? 'Voltar a assistir' : 'Parar de assistir', title: state.viewingPaused ? 'Voltar a assistir' : 'Parar de assistir' });
+    setButton(els.pipButton, { hidden: !(pipSupported && state.mode !== 'empty' && state.stageHasFrames) });
+    const full = isFullscreen();
+    setButton(els.fullscreenButton, { icon: full ? 'i-collapse' : 'i-expand', label: full ? 'Sair da tela cheia' : 'Tela cheia', title: full ? 'Sair da tela cheia' : 'Tela cheia', pressed: full });
+    els.volumeBox.hidden = !(remote && state.stageHasFrames && peerHasAudio);
+    els.recordingsCount.hidden = !state.recordings.length; els.recordingsCount.textContent = String(state.recordings.length);
+    els.menuButton.setAttribute('aria-expanded', String(els.appShell.classList.contains('sidebar-open')));
+    els.membersToggleButton.setAttribute('aria-expanded', String(els.appShell.classList.contains('members-open')));
+  }
+
+  function renderStage() {
+    const mode = state.mode;
+    const waiting = mode !== 'empty' && !state.stageHasFrames;
+    const conn = connection();
+    els.stageShell.dataset.mode = mode;
+    els.stageShell.classList.toggle('has-frames', mode !== 'empty' && state.stageHasFrames);
+    els.stageEmpty.hidden = !(mode === 'empty' || waiting);
+    let title = 'Transmita sua tela'; let subtitle = 'Compartilhe tela, janela ou aba com áudio. Quem entrar na sala assiste ao vivo.';
+    let spinner = false; let steps = false; let retry = false;
+    const failed = state.roomId && state.peer && conn === 'failed';
+    if (failed) {
+      title = 'Não foi possível conectar'; subtitle = 'A sua rede ou a da outra pessoa bloqueou a conexão direta. Troque de rede (por exemplo Wi-Fi e 4G) ou peça para configurar um servidor TURN.'; retry = true;
+    } else if (mode === 'local') { title = 'Iniciando a prévia…'; subtitle = ''; spinner = true; }
+    else if (mode === 'remote') { title = 'Conectando à transmissão…'; subtitle = `O vídeo de ${state.peer ? state.peer.name : 'quem está transmitindo'} aparece em instantes.`; spinner = true; }
+    else if (state.viewingPaused) { title = 'Você parou de assistir'; subtitle = 'Use “Voltar a assistir” para retomar a transmissão.'; }
+    else if (state.roomId && !state.signalOnline) { title = 'Reconectando à sala…'; subtitle = 'Se o servidor estiver acordando, pode levar alguns segundos.'; spinner = true; }
+    else if (state.peer && state.peer.state === 'sharing') { title = 'Conectando à transmissão…'; subtitle = `O vídeo de ${state.peer.name} aparece em instantes.`; spinner = true; }
+    else if (state.peer) { title = 'Aguardando transmissão'; subtitle = `${state.peer.name} ainda não compartilhou a tela.`; steps = canCapture; }
+    else if (state.roomId) { title = 'Aguardando alguém entrar'; subtitle = 'Envie o link da sala para convidar.'; steps = true; }
+    else steps = true;
+    if (!canCapture && !failed && mode === 'empty' && !spinner) subtitle = `${subtitle} ${unsupportedMessage()}`.trim();
+    els.emptyTitle.textContent = title; els.emptySubtitle.textContent = subtitle; els.emptySubtitle.hidden = !subtitle;
+    els.stageSpinner.hidden = !spinner; els.stageSteps.hidden = !steps; els.retryButton.hidden = !retry;
+
+    const showBadges = mode !== 'empty' && state.stageHasFrames;
+    els.stageModeLabel.hidden = !showBadges;
+    els.stageModeLabel.textContent = mode === 'local' && !state.peer ? 'PRÉVIA' : 'TRANSMISSÃO AO VIVO';
+    els.qualityGroup.hidden = !showBadges;
+    const { width, height, fps } = state.stats;
+    els.qualityBadge.textContent = width ? `${width} × ${height}` : '—'; els.fpsBadge.textContent = fps ? `${fps} FPS` : '—';
+    els.tapToPlay.hidden = !state.needsGesture;
+  }
+
+  function renderStats() {
+    const { width, height, fps } = state.stats;
+    const active = state.mode !== 'empty' && state.stageHasFrames;
+    els.resolutionMetric.textContent = active && width ? `${width} × ${height}` : '—';
+    els.resolutionSub.textContent = active ? (state.mode === 'local' ? 'Resolução capturada' : 'Resolução recebida') : 'Sem transmissão';
+    els.fpsMetric.textContent = active && fps ? `${fps} FPS` : '—';
+    els.fpsSub.textContent = active ? (state.mode === 'local' ? 'Taxa capturada' : 'Taxa recebida') : 'Sem transmissão';
+    if (state.out && state.audio) {
+      const system = state.audio.hasSystem && prefs.systemAudio; const mic = Boolean(state.micStream);
+      els.audioMetric.textContent = system && mic ? 'Sistema + mic' : system ? 'Sistema' : mic ? 'Microfone' : 'Desligado';
+      els.audioSub.textContent = system || mic ? 'Faixa mixada' : state.audio.hasSystem ? 'Áudio do sistema pausado' : 'O navegador não enviou áudio';
+    } else if (state.mode === 'remote' && active) {
+      els.audioMetric.textContent = !state.peer?.audio ? 'Sem áudio' : video.muted ? 'Mudo' : 'Ligado';
+      els.audioSub.textContent = !state.peer?.audio ? 'A transmissão não traz áudio' : video.muted ? 'Use “Ativar som”' : 'Recebendo áudio';
+    } else { els.audioMetric.textContent = 'Desligado'; els.audioSub.textContent = 'Nenhuma fonte'; }
+    const recording = state.recorder && state.recorder.state === 'recording';
+    if (recording) { els.recordingMetric.textContent = formatTime((Date.now() - state.recStart) / 1000); els.recordingSub.textContent = 'Gravando'; }
+    else if (state.recordings.length) { els.recordingMetric.textContent = formatBytes(state.recordings[0].blob.size); els.recordingSub.textContent = 'Pronta para baixar'; }
+    else { els.recordingMetric.textContent = 'Pronta'; els.recordingSub.textContent = 'WebM'; }
+    els.recordingIndicator.hidden = !recording;
+    els.timer.textContent = recording ? formatTime((Date.now() - state.recStart) / 1000) : '00:00:00';
+  }
+
+  function render() {
+    renderPresence(); renderRoom(); renderSettings(); renderControls(); renderStage(); renderStats();
+    const key = `${state.name}|${presenceState()}|${hasOutgoingAudio()}`;
+    if (key !== state.lastPresenceKey && state.roomId && state.signalOnline && state.name) {
+      state.lastPresenceKey = key;
+      sendSignal({ type: 'presence', name: state.name, state: presenceState(), audio: hasOutgoingAudio() });
+    }
+    updateAutoHide();
+  }
+
+  // ---------- palco: vídeo único ----------
+  function videoHasFrames() { return Boolean(video.srcObject) && video.readyState >= 2 && video.videoWidth > 0 && !video.paused; }
+  function syncFrames() {
+    const has = videoHasFrames();
+    if (has === state.stageHasFrames) return;
+    state.stageHasFrames = has;
+    if (state.mode === 'remote') {
+      state.remoteFrames = has;
+      if (has) { logActivity('Você está assistindo à transmissão', 'ok'); maybeAutoUnmute(); }
+    }
+    if (has) { state.needsGesture = false; state.lastFrameCount = 0; state.lastFrameAt = 0; }
+    render();
+    if (has) pollStats();
+  }
+
+  function playVideo() {
+    const attempt = ++state.playAttempt;
+    const promise = video.play();
+    if (!promise) return;
+    promise.then(() => { if (attempt === state.playAttempt && state.needsGesture) { state.needsGesture = false; render(); } }).catch(error => {
+      if (attempt !== state.playAttempt || !video.srcObject) return;
+      if (error.name === 'AbortError') { setTimeout(() => { if (video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 200); return; } // um novo carregamento interrompeu: tenta de novo, sem alarme
+      if (error.name === 'NotAllowedError') {
+        if (!video.muted) { video.muted = true; state.soundOn = false; playVideo(); return; } // sem som o navegador sempre deixa tocar
+        state.needsGesture = true; render(); return;
+      }
+      logActivity(`Falha ao reproduzir o vídeo: ${error.message}`, 'error');
+      showToast('Não consegui reproduzir o vídeo. Toque no palco para tentar de novo.', 'error'); state.needsGesture = true; render();
+    });
+  }
+
+  function setStageStream(stream, mode) {
+    state.mode = mode;
+    if (video.srcObject !== stream) { video.srcObject = stream; state.stageHasFrames = false; if (mode === 'remote') state.remoteFrames = false; }
+    video.muted = mode === 'local' || !state.soundOn;
+    const saved = Number(readStorage(VOLUME_KEY)); video.volume = Number.isFinite(saved) && readStorage(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, saved)) : 1;
+    els.volumeRange.value = String(video.volume);
+    playVideo(); render();
+  }
+  function clearStage() {
+    state.mode = 'empty'; state.stageHasFrames = false; state.remoteFrames = false; state.needsGesture = false; state.playAttempt += 1; state.stats = { width: 0, height: 0, fps: 0 };
+    try { video.pause(); } catch { /* sem vídeo carregado */ }
+    video.srcObject = null; render();
+  }
+  function showLocal() { setStageStream(state.out, 'local'); }
+  function showRemote(ctx) { if (state.out || state.viewingPaused || state.rtc !== ctx) return; setStageStream(ctx.remoteStream, 'remote'); }
+  function refreshStage() { // decide o que o palco mostra agora
+    if (state.out) showLocal();
+    else if (state.rtc && !state.viewingPaused && state.rtc.remoteStream.getVideoTracks().length && state.peer?.state === 'sharing') showRemote(state.rtc);
+    else clearStage();
+  }
+
+  async function enableSound(fromGesture) {
+    if (state.mode !== 'remote') return;
+    video.muted = false; state.soundOn = true;
+    // Atualiza o dock imediatamente: `play()` pode resolver antes de a continuação
+    // desta função voltar do await, deixando o botão "Ativar som" visível por um
+    // frame mesmo quando o áudio já foi liberado pelo gesto do usuário.
+    render();
+    try { await video.play(); } catch {
+      video.muted = true; state.soundOn = false; playVideo();
+      if (fromGesture) showToast('O navegador ainda bloqueou o som. Toque no vídeo e tente de novo.', 'error');
+    }
+    render();
+  }
+  function maybeAutoUnmute() {
+    if (state.peer?.audio && state.mode === 'remote' && navigator.userActivation?.hasBeenActive) enableSound(false);
+  }
+
+  video.addEventListener('loadedmetadata', syncFrames); video.addEventListener('loadeddata', syncFrames);
+  video.addEventListener('playing', syncFrames); video.addEventListener('pause', syncFrames); video.addEventListener('resize', syncFrames);
+  video.addEventListener('emptied', syncFrames);
+  video.addEventListener('volumechange', () => { if (state.mode === 'remote') { writeStorage(VOLUME_KEY, String(video.volume)); els.volumeRange.value = String(video.volume); } renderControls(); renderStats(); });
+  els.volumeRange.addEventListener('input', event => { video.volume = Number(event.target.value); if (video.muted && video.volume > 0) enableSound(true); revealControls(); });
+  els.tapToPlay.addEventListener('click', () => { state.needsGesture = false; if (state.mode === 'remote' && state.peer?.audio) { enableSound(true); } else playVideo(); render(); });
+  video.addEventListener('click', () => { if (state.needsGesture) { state.needsGesture = false; playVideo(); } });
+
+  // ---------- controles flutuantes ----------
+  function shouldAutoHide() { return state.mode !== 'empty' && state.stageHasFrames && !state.needsGesture; }
+  function setControlsHidden(hidden) { els.stageShell.classList.toggle('controls-hidden', hidden); }
+  function updateAutoHide() {
+    if (!shouldAutoHide()) { clearTimeout(state.hideTimer); state.hideTimer = null; setControlsHidden(false); return; }
+    if (!state.hideTimer && !els.stageShell.classList.contains('controls-hidden')) scheduleHide();
+  }
+  function scheduleHide() {
+    clearTimeout(state.hideTimer);
+    state.hideTimer = setTimeout(() => {
+      state.hideTimer = null;
+      if (!shouldAutoHide()) return;
+      const focusInside = els.dock.contains(document.activeElement) && document.activeElement.matches(':focus-visible');
+      if (els.dock.matches(':hover') || focusInside) { scheduleHide(); return; }
+      setControlsHidden(true);
+    }, HIDE_CONTROLS_MS);
+  }
+  function revealControls() { setControlsHidden(false); if (shouldAutoHide()) scheduleHide(); }
+  ['pointermove', 'pointerdown', 'touchstart', 'keydown', 'focusin'].forEach(type => els.stageShell.addEventListener(type, revealControls, { passive: true }));
+
+  // ---------- tela cheia e imagem sobre imagem ----------
+  function isFullscreen() { return Boolean(document.fullscreenElement || document.webkitFullscreenElement || state.pseudoFullscreen || video.webkitDisplayingFullscreen); }
+  function setPseudoFullscreen(on) {
+    state.pseudoFullscreen = on; els.stageShell.classList.toggle('pseudo-fullscreen', on); document.body.classList.toggle('no-scroll', on); render();
+  }
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement || document.webkitFullscreenElement) { await (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+      if (state.pseudoFullscreen) { setPseudoFullscreen(false); return; }
+      if (els.stageShell.requestFullscreen) await els.stageShell.requestFullscreen({ navigationUI: 'hide' });
+      else if (els.stageShell.webkitRequestFullscreen) els.stageShell.webkitRequestFullscreen();
+      else if (typeof video.webkitEnterFullscreen === 'function' && state.stageHasFrames) video.webkitEnterFullscreen(); // iPhone
+      else { setPseudoFullscreen(true); showToast('Seu navegador não tem tela cheia nativa. Usei uma tela cheia simulada; toque de novo para sair.'); return; }
+      try { await screen.orientation?.lock?.('landscape'); } catch { /* nem todo aparelho permite travar a rotação */ }
+    } catch (error) {
+      setPseudoFullscreen(true);
+      showToast('O navegador bloqueou a tela cheia nativa. Usei uma tela cheia simulada; toque de novo para sair.');
+    }
+  }
+  ['fullscreenchange', 'webkitfullscreenchange'].forEach(type => document.addEventListener(type, () => { if (!document.fullscreenElement && !document.webkitFullscreenElement) { try { screen.orientation?.unlock?.(); } catch { /* sem trava de rotação */ } } render(); }));
+  async function togglePip() {
+    try {
+      if (document.pictureInPictureElement) await document.exitPictureInPicture();
+      else if (state.stageHasFrames) await video.requestPictureInPicture();
+    } catch (error) { showToast(`Não foi possível abrir a imagem sobre imagem: ${error.message}`, 'error'); }
+  }
+
+  // ---------- captura ----------
+  async function requestDisplay() {
+    const base = { systemAudio: prefs.systemAudio ? 'include' : 'exclude', windowAudio: 'system', surfaceSwitching: 'include', selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'include' };
+    const options = { video: videoConstraints({ quality: prefs.quality, fps: prefs.fps, cursor: prefs.cursor, source: prefs.source }), audio: prefs.systemAudio, ...base };
+    try { return await navigator.mediaDevices.getDisplayMedia(options); }
+    catch (error) {
+      if (error.name !== 'TypeError' && error.name !== 'OverconstrainedError') throw error;
+      return navigator.mediaDevices.getDisplayMedia({ video: true, audio: prefs.systemAudio }); // navegador que não aceita as opções avançadas
+    }
+  }
+
+  async function buildMixer(display) {
+    const Context = window.AudioContext || window.webkitAudioContext;
+    const ctx = new Context(); const dest = ctx.createMediaStreamDestination();
+    const systemGain = ctx.createGain(); systemGain.gain.value = prefs.systemAudio ? 1 : 0; systemGain.connect(dest);
+    const micGain = ctx.createGain(); micGain.gain.value = 0; micGain.connect(dest); // nunca vai para os alto-falantes locais: sem eco
+    const audioTracks = display.getAudioTracks();
+    if (audioTracks.length) ctx.createMediaStreamSource(new MediaStream(audioTracks)).connect(systemGain);
+    try { await ctx.resume(); } catch { showToast('O navegador não ativou o mixer de áudio. O som pode não ser enviado.', 'error'); }
+    state.audio = { ctx, dest, systemGain, micGain, micSource: null, hasSystem: audioTracks.length > 0 };
+  }
+  function closeMixer() { const audio = state.audio; state.audio = null; if (audio) audio.ctx.close().catch(() => {}); }
+
+  async function enableMic() {
+    if (state.micStream) return true;
+    if (!navigator.mediaDevices?.getUserMedia) { showToast('Este navegador não permite usar o microfone.', 'error'); return false; }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      state.micStream = stream;
+      if (state.audio) { const source = state.audio.ctx.createMediaStreamSource(stream); source.connect(state.audio.micGain); state.audio.micGain.gain.value = 1; state.audio.micSource = source; }
+      stream.getAudioTracks()[0]?.addEventListener('ended', () => { if (state.micStream === stream) { disableMic(); showToast('O microfone foi desconectado.', 'error'); render(); } });
+      return true;
+    } catch (error) {
+      const message = error.name === 'NotFoundError' ? 'Nenhum microfone foi encontrado.' : 'Permissão do microfone não concedida.';
+      showToast(message, 'error'); logActivity(message, 'error'); return false;
+    }
+  }
+  function disableMic() {
+    state.micStream?.getTracks().forEach(track => track.stop()); state.micStream = null;
+    if (state.audio) { try { state.audio.micSource?.disconnect(); } catch { /* já desconectado */ } state.audio.micSource = null; state.audio.micGain.gain.value = 0; }
+  }
+  async function toggleMic() {
+    if (state.out) {
+      if (state.micStream) { disableMic(); prefs.mic = false; } else if (await enableMic()) prefs.mic = true;
+    } else { prefs.mic = !prefs.mic; showToast(prefs.mic ? 'O microfone será ligado quando você compartilhar a tela.' : 'Microfone desativado.'); }
+    savePrefs(); render();
+  }
+  function toggleSystemAudio(force) {
+    prefs.systemAudio = typeof force === 'boolean' ? force : !prefs.systemAudio; savePrefs();
+    if (state.audio) {
+      state.audio.systemGain.gain.value = prefs.systemAudio ? 1 : 0;
+      if (prefs.systemAudio && !state.audio.hasSystem) showToast('Esta captura não trouxe áudio. Pare e compartilhe de novo marcando “compartilhar áudio” no seletor.', 'error');
+    }
+    render();
+  }
+
+  async function startCapture() {
+    if (!canCapture) { showToast(unsupportedMessage(), 'error'); return; }
+    if (state.capturePending || state.out) return;
+    if (state.peer?.state === 'sharing') { showToast(`${state.peer.name} já está transmitindo. Espere a transmissão terminar.`, 'error'); return; }
+    state.capturePending = true; render();
+    let display = null;
+    try {
+      display = await requestDisplay();
+      const [videoTrack] = display.getVideoTracks();
+      if (!videoTrack) throw new DOMException('Nenhuma fonte de vídeo foi selecionada.', 'NotFoundError');
+      videoTrack.contentHint = prefs.fps >= 30 ? 'motion' : 'detail';
+      videoTrack.addEventListener('ended', () => handleCaptureEnded(display), { once: true });
+      await buildMixer(display);
+      if (prefs.mic) await enableMic();
+      state.display = display;
+      state.out = new MediaStream([videoTrack, state.audio.dest.stream.getAudioTracks()[0]]);
+      refreshStageStats();
+      if (state.rtc) attachOutgoing(state.rtc);
+      showLocal();
+      logActivity(`Captura iniciada em ${state.stats.width} × ${state.stats.height}`, 'ok');
+      if (!state.audio.hasSystem && prefs.systemAudio && !state.micStream) showToast('Vídeo iniciado, mas o navegador não enviou áudio. No seletor, marque “compartilhar áudio” (tela inteira no Windows ou aba). Janelas não enviam áudio.', 'error');
+      else showToast('Transmissão iniciada.', 'success');
+    } catch (error) {
+      display?.getTracks().forEach(track => track.stop()); closeMixer(); disableMic();
+      state.display = null; state.out = null;
+      const message = error.name === 'NotAllowedError' || error.name === 'AbortError' ? 'Compartilhamento cancelado. Clique em Compartilhar tela e escolha uma fonte para continuar.'
+        : error.name === 'NotFoundError' ? 'Nenhuma fonte de tela foi encontrada.'
+        : error.name === 'NotReadableError' ? 'O sistema não deixou o navegador capturar essa fonte.'
+        : `Não foi possível iniciar o compartilhamento: ${error.message || 'erro desconhecido'}`;
+      logActivity(message, 'error'); showToast(message, 'error');
+    } finally { state.capturePending = false; render(); }
+  }
+
+  function handleCaptureEnded(display) {
+    if (state.display !== display) return;
+    stopCapture({ notice: 'O compartilhamento foi encerrado pelo navegador.' });
+  }
+
+  function stopCapture({ notice = '', quiet = false } = {}) {
+    if (!state.display && !state.out) return;
+    if (state.recorder?.state === 'recording' && state.recordingSource === 'local') stopRecording();
+    detachOutgoing();
+    state.display?.getTracks().forEach(track => track.stop());
+    state.display = null; state.out = null;
+    disableMic(); closeMixer();
+    state.stats = { width: 0, height: 0, fps: 0 };
+    refreshStage();
+    if (!quiet) logActivity('Transmissão encerrada', '');
+    if (notice) showToast(notice);
+    render();
+  }
+
+  function refreshStageStats() {
+    const track = state.out?.getVideoTracks()[0]; if (!track) return;
+    const settings = track.getSettings ? track.getSettings() : {};
+    state.stats = { width: Math.round(settings.width || 0), height: Math.round(settings.height || 0), fps: Math.round(settings.frameRate || prefs.fps) };
+  }
+
+  async function applyLiveConstraints() { // qualidade e fps valem na hora, sem pedir nova captura
+    const track = state.out?.getVideoTracks()[0]; if (!track) return;
+    const constraints = videoConstraints({ quality: prefs.quality, fps: prefs.fps, cursor: prefs.cursor, source: prefs.source });
+    try { await track.applyConstraints({ width: constraints.width, height: constraints.height, frameRate: constraints.frameRate }); track.contentHint = prefs.fps >= 30 ? 'motion' : 'detail'; refreshStageStats(); }
+    catch { showToast('O navegador não aceitou mudar a qualidade durante a transmissão. A mudança vale na próxima captura.'); }
+    if (state.rtc) applySenderParams(state.rtc); render();
+  }
+
+  // ---------- gravação ----------
+  function startRecording() {
+    const source = recordSource();
+    if (!source || !source.getVideoTracks().length) { showToast('Inicie ou assista a uma transmissão antes de gravar.', 'error'); return; }
+    if (typeof MediaRecorder === 'undefined') { showToast('Este navegador não consegue gravar vídeo.', 'error'); return; }
+    const mimeType = pickMime(prefs.format, type => MediaRecorder.isTypeSupported(type));
+    const chunks = []; let recorder;
+    try { recorder = new MediaRecorder(source, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrateFor(prefs.quality), audioBitsPerSecond: 128000 }); recorder.start(1000); }
+    catch (error) { showToast(`Não foi possível iniciar a gravação: ${error.message}`, 'error'); logActivity(`Falha na gravação: ${error.message}`, 'error'); return; }
+    recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+    recorder.onerror = event => { showToast(`Erro na gravação: ${event.error?.message || 'desconhecido'}`, 'error'); };
+    const startedAt = Date.now();
+    recorder.onstop = () => finishRecording(recorder, chunks, startedAt);
+    state.recorder = recorder; state.recStart = startedAt; state.recordingSource = state.out ? 'local' : 'remote';
+    logActivity('Gravação iniciada', ''); render();
+  }
+  function stopRecording() {
+    const recorder = state.recorder; if (!recorder || recorder.state === 'inactive') return;
+    state.recorder = null; state.recordingSource = null;
+    try { recorder.stop(); } catch { finishRecording(recorder, [], state.recStart); }
+    render();
+  }
+  function finishRecording(recorder, chunks, startedAt) {
+    const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+    if (!blob.size) { showToast('A gravação ficou vazia e foi descartada.', 'error'); logActivity('Gravação vazia descartada', 'error'); render(); return; }
+    const stamp = new Date(startedAt); const pad = n => String(n).padStart(2, '0');
+    const name = `zyz-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.webm`;
+    state.recordings.unshift({ blob, name, at: startedAt, seconds: (Date.now() - startedAt) / 1000 });
+    state.recordings.length = Math.min(state.recordings.length, MAX_RECORDINGS);
+    logActivity(`Gravação finalizada · ${formatBytes(blob.size)}`, 'ok'); showToast('Gravação pronta. Clique em Baixar.', 'success'); render(); renderRecordingsList();
+  }
+  function downloadRecording(recording = state.recordings[0]) {
+    if (!recording) { showToast('Ainda não existe uma gravação para baixar.', 'error'); return; }
+    const url = URL.createObjectURL(recording.blob); const anchor = document.createElement('a');
+    anchor.href = url; anchor.download = recording.name; document.body.append(anchor); anchor.click(); anchor.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000); logActivity('Download iniciado', '');
+  }
+  function renderRecordingsList() {
+    els.recordingsList.replaceChildren();
+    if (!state.recordings.length) { const empty = document.createElement('p'); empty.className = 'activity-empty'; empty.textContent = 'Nenhuma gravação nesta sessão.'; els.recordingsList.append(empty); return; }
+    state.recordings.forEach((recording, index) => {
+      const row = document.createElement('div'); row.className = 'recording-row';
+      const info = document.createElement('div'); const title = document.createElement('b'); title.textContent = recording.name;
+      const meta = document.createElement('small'); meta.textContent = `${formatBytes(recording.blob.size)} · ${formatTime(recording.seconds)}`; info.append(title, meta);
+      const download = document.createElement('button'); download.type = 'button'; download.className = 'secondary-button compact'; download.textContent = 'Baixar'; download.addEventListener('click', () => downloadRecording(recording));
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'text-button'; remove.textContent = 'Remover';
+      remove.addEventListener('click', () => { state.recordings.splice(index, 1); render(); renderRecordingsList(); });
+      row.append(info, download, remove); els.recordingsList.append(row);
+    });
+  }
+
+  // ---------- sinalização ----------
+  function roomInvite(roomId) { return `${location.origin}${location.pathname}#room=${encodeURIComponent(roomId)}`; }
+  function setRoomUrl(roomId) { history.replaceState({}, '', `${location.pathname}#room=${encodeURIComponent(roomId)}`); }
+  function clearRoomUrl() { history.replaceState({}, '', location.pathname); }
+
+  function sendSignal(message) {
+    if (!state.roomId || !state.clientId) return;
+    const roomId = state.roomId; const clientId = state.clientId;
+    state.sendChain = state.sendChain.then(async () => {
+      if (message.pair && message.pair !== state.rtc?.pair) return; // mensagem de uma conexão que já acabou
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          const response = await fetch('/signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId, clientId, message }) });
+          if (response.status === 204) return;
+          if (response.status === 404) { if (state.roomId === roomId) scheduleSignalRetry(state.sigGen, 0); return; } // o servidor não nos conhece mais: entra de novo
+          if (response.status === 400 || response.status === 413) return;
+          throw new Error(`Servidor respondeu ${response.status}`);
+        } catch (error) {
+          if (attempt === 3) { const now = Date.now(); if (now - state.lastSignalFailureAt > 5000) { state.lastSignalFailureAt = now; showToast('A conexão com a sala está instável. Tentando de novo…', 'error'); logActivity(`Falha de sinalização: ${error.message}`, 'error'); } return; }
+          await sleep(300 * 2 ** attempt);
+        }
+      }
+    }).catch(() => {});
+  }
+
+  function closeSignaling() {
+    state.sigGen += 1; clearTimeout(state.sigTimer); state.sigTimer = null;
+    if (state.es) { state.es.onopen = state.es.onmessage = state.es.onerror = null; state.es.close(); }
+    state.es = null; state.signalOnline = false;
+  }
+
+  function connectSignaling() {
+    closeSignaling();
+    const gen = state.sigGen; const roomId = state.roomId;
+    const url = new URL('/signal', location.origin);
+    url.search = new URLSearchParams({ room: roomId, role: state.role || 'guest', clientId: state.clientId, name: state.name }).toString();
+    const es = new EventSource(url); state.es = es;
+    es.onopen = () => { if (gen !== state.sigGen) return; state.signalOnline = true; state.sigRetries = 0; els.roomStatus.textContent = 'Conectado à sala'; render(); };
+    es.onmessage = event => { if (gen !== state.sigGen) return; let message; try { message = JSON.parse(event.data); } catch { return; } handleServerEvent(message); };
+    es.onerror = () => {
+      if (gen !== state.sigGen) return;
+      state.signalOnline = false; els.roomStatus.textContent = 'Reconectando à sala…'; render();
+      if (es.readyState === EventSource.CLOSED) scheduleSignalRetry(gen); // o navegador desistiu: nós tentamos de novo
+    };
+  }
+  function scheduleSignalRetry(gen, forcedDelay) {
+    if (gen !== state.sigGen || !state.roomId) return;
+    clearTimeout(state.sigTimer);
+    const delay = forcedDelay ?? Math.min(1000 * 2 ** state.sigRetries, 15000); state.sigRetries += 1;
+    if (state.sigRetries === 3) showToast('O servidor demora a responder. Se ele estiver acordando, aguarde alguns segundos.');
+    state.sigTimer = setTimeout(() => { if (gen === state.sigGen && state.roomId) connectSignaling(); }, delay);
+  }
+  function reconnectNow() { if (state.roomId && !state.signalOnline) { state.sigRetries = 0; connectSignaling(); } }
+  window.addEventListener('online', reconnectNow);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reconnectNow(); });
+
+  function handleServerEvent(message) {
+    switch (message.type) {
+      case 'joined': onJoined(message); break;
+      case 'peer-joined': case 'peer-present': onPeer(message); break;
+      case 'peer-left': onPeerLeft(message); break;
+      case 'presence': onPresence(message); break;
+      case 'description': case 'candidate': onRtcSignal(message); break;
+      case 'error': onServerError(message); break;
+      default: break;
+    }
+  }
+  function onJoined(message) {
+    destroyPeer(); state.peer = null; state.pairPending = null; state.earlySignals = []; state.lastPresenceKey = '';
+    els.roomStatus.textContent = 'Conectado à sala';
+    if (state.announcedRoom !== state.roomId) { state.announcedRoom = state.roomId; logActivity(state.role === 'host' ? `Sala ${state.roomId} criada` : `Você entrou na sala ${state.roomId}`, 'ok'); }
+    refreshStage(); render();
+  }
+  function onServerError(message) {
+    showToast(message.message || 'Erro na sala.', 'error'); logActivity(message.message || 'Erro na sala', 'error');
+    els.roomStatus.textContent = message.message || 'Erro na sala';
+    if (message.code === 'room-full') leaveRoom({ quiet: true });
+  }
+  function onPeer(message) {
+    const info = message.peer || { id: '', name: message.name, role: message.role, state: 'idle' };
+    state.peer = { id: info.id, name: lib.cleanName(info.name), role: info.role, state: info.state || 'idle', audio: Boolean(info.audio) };
+    logActivity(`${state.peer.name} entrou na sala`, 'ok'); startPair(message.pair); render();
+  }
+  function onPeerLeft(message) {
+    if (!state.peer || (message.id && message.id !== state.peer.id)) return;
+    logActivity(`${state.peer.name} saiu da sala`, ''); state.peer = null; state.pairPending = null; destroyPeer(); refreshStage(); render();
+  }
+  function onPresence(message) {
+    if (!state.peer || message.from !== state.peer.id) return;
+    const previous = state.peer.state; const previousName = state.peer.name;
+    state.peer.name = lib.cleanName(message.name, state.peer.name); state.peer.state = message.state || 'idle'; state.peer.audio = Boolean(message.audio);
+    if (previousName !== state.peer.name) logActivity(`${previousName} agora se chama ${state.peer.name}`, '');
+    if (previous !== state.peer.state) {
+      if (state.peer.state === 'sharing') {
+        logActivity(`${state.peer.name} começou a transmitir`, 'ok');
+        if (state.out) { stopCapture({ notice: `${state.peer.name} começou a transmitir ao mesmo tempo. Sua transmissão foi encerrada.`, quiet: true }); }
+      }
+      if (previous === 'sharing' && state.peer.state !== 'sharing') {
+        logActivity(`${state.peer.name} parou de transmitir`, ''); if (state.recorder && state.recordingSource === 'remote') stopRecording();
+        if (!state.out) clearStage();
+      }
+      if (state.peer.state === 'sharing' && !state.out && !state.viewingPaused && state.rtc?.remoteStream.getVideoTracks().length) refreshStage();
+    }
+    render();
+  }
+
+  // ---------- WebRTC (negociação perfeita) ----------
+  async function loadRtcConfig() {
+    if (state.rtcConfig) return state.rtcConfig;
+    try { const response = await fetch('/config', { cache: 'no-store' }); if (!response.ok) throw new Error(`Servidor respondeu ${response.status}`); state.rtcConfig = await response.json(); }
+    catch (error) { state.rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }; logActivity('Configuração de rede indisponível; usando STUN básico', 'error'); }
+    return state.rtcConfig;
+  }
+
+  function destroyPeer() {
+    const ctx = state.rtc; state.rtc = null;
+    if (!ctx) return;
+    ctx.closed = true; ctx.timers.forEach(timer => clearTimeout(timer)); ctx.timers.clear();
+    const { pc } = ctx;
+    pc.onicecandidate = pc.onnegotiationneeded = pc.ontrack = pc.onconnectionstatechange = pc.oniceconnectionstatechange = pc.ondatachannel = null;
+    try { ctx.channel?.close(); } catch { /* canal já fechado */ }
+    ctx.remoteStream.getTracks().forEach(track => { try { track.stop(); } catch { /* sem efeito */ } ctx.remoteStream.removeTrack(track); });
+    try { pc.close(); } catch { /* já fechada */ }
+    if (video.srcObject === ctx.remoteStream) clearStage();
+    if (state.recorder && state.recordingSource === 'remote') stopRecording();
+  }
+
+  async function startPair(pair) {
+    destroyPeer(); state.pairPending = pair;
+    const config = await loadRtcConfig();
+    if (state.pairPending !== pair || !state.peer) return; // o par mudou enquanto carregávamos a configuração
+    const polite = state.clientId > state.peer.id;
+    const pc = new RTCPeerConnection(config);
+    const ctx = { pair, gen: ++state.rtcGen, pc, polite, makingOffer: false, ignoreOffer: false, pending: [], queue: Promise.resolve(), remoteStream: new MediaStream(), senders: { video: null, audio: null }, conn: 'connecting', restarts: 0, timers: new Set(), channel: null, closed: false, everConnected: false };
+    state.rtc = ctx;
+    const live = () => state.rtc === ctx && !ctx.closed; // toda callback confere: conexão antiga não mexe em nada
+
+    pc.onicecandidate = event => { if (live() && event.candidate) sendSignal({ type: 'candidate', pair, candidate: event.candidate.toJSON() }); };
+    pc.onnegotiationneeded = async () => {
+      if (!live()) return;
+      try {
+        ctx.makingOffer = true; await pc.setLocalDescription();
+        if (live()) { sendSignal({ type: 'description', pair, description: pc.localDescription.toJSON() }); applySenderParams(ctx); }
+      } catch (error) { rtcError(ctx, error); } finally { ctx.makingOffer = false; }
+    };
+    pc.ontrack = event => { if (!live()) return; onRemoteTrack(ctx, event.track); };
+    pc.onconnectionstatechange = () => onConnectionState(ctx); pc.oniceconnectionstatechange = () => onConnectionState(ctx);
+    pc.ondatachannel = event => { if (live()) ctx.channel = event.channel; };
+    if (!polite) ctx.channel = pc.createDataChannel('zyz'); // abre a conexão antes de alguém compartilhar
+    schedule(ctx, 15000, () => { if (ctx.conn !== 'connected') restartIce(ctx); });
+
+    if (state.out) attachOutgoing(ctx);
+    const early = state.earlySignals.filter(message => message.pair === pair); state.earlySignals = [];
+    early.forEach(message => queueSignal(ctx, message));
+    render();
+  }
+
+  function schedule(ctx, ms, callback) {
+    const timer = setTimeout(() => { ctx.timers.delete(timer); if (state.rtc === ctx && !ctx.closed) callback(); }, ms); ctx.timers.add(timer);
+  }
+  function rtcError(ctx, error) { if (state.rtc !== ctx || ctx.closed) return; logActivity(`Erro de conexão: ${error.message}`, 'error'); }
+
+  function onRtcSignal(message) {
+    const ctx = state.rtc;
+    if (!ctx) { if (message.pair && message.pair === state.pairPending) state.earlySignals.push(message); return; }
+    if (message.pair !== ctx.pair) return; // veio de uma conexão antiga
+    queueSignal(ctx, message);
+  }
+  function queueSignal(ctx, message) { ctx.queue = ctx.queue.then(() => processSignal(ctx, message)).catch(error => rtcError(ctx, error)); }
+
+  async function processSignal(ctx, message) {
+    if (state.rtc !== ctx || ctx.closed) return;
+    const { pc } = ctx;
+    if (message.type === 'description') {
+      const { description } = message;
+      const collision = description.type === 'offer' && (ctx.makingOffer || pc.signalingState !== 'stable');
+      ctx.ignoreOffer = !ctx.polite && collision;
+      if (ctx.ignoreOffer) return;
+      await pc.setRemoteDescription(description);
+      await flushCandidates(ctx);
+      if (description.type === 'offer') {
+        await pc.setLocalDescription();
+        if (state.rtc === ctx && !ctx.closed) sendSignal({ type: 'description', pair: ctx.pair, description: pc.localDescription.toJSON() });
+      }
+    } else if (message.type === 'candidate') {
+      if (!pc.remoteDescription) { ctx.pending.push(message.candidate); return; } // chegou antes da descrição: guarda
+      try { await pc.addIceCandidate(message.candidate); } catch { /* candidato atrasado de uma negociação anterior: inofensivo, a conexão não depende dele */ }
+    }
+  }
+  async function flushCandidates(ctx) {
+    const list = ctx.pending; ctx.pending = [];
+    for (const candidate of list) { try { await ctx.pc.addIceCandidate(candidate); } catch { /* idem: candidato que já não vale */ } }
+  }
+
+  function onRemoteTrack(ctx, track) {
+    if (!ctx.remoteStream.getTracks().includes(track)) ctx.remoteStream.addTrack(track);
+    if (track.kind === 'video' && !state.out && !state.viewingPaused) showRemote(ctx);
+  }
+
+  function setConn(ctx, value) {
+    if (ctx.conn === value) return;
+    const previous = ctx.conn; ctx.conn = value;
+    if (value === 'connected') { ctx.everConnected = true; logActivity(previous === 'reconnecting' ? 'Conexão restabelecida' : 'Conexão direta estabelecida', 'ok'); applySenderParams(ctx); }
+    else if (value === 'reconnecting') logActivity('Conexão instável. Reconectando…', 'warn');
+    else if (value === 'failed') logActivity('Não foi possível conectar com a outra pessoa', 'error');
+    render();
+  }
+  function onConnectionState(ctx) {
+    if (state.rtc !== ctx || ctx.closed) return;
+    const { pc } = ctx;
+    const connectionState = pc.connectionState; const iceState = pc.iceConnectionState;
+    if (connectionState === 'connected' || iceState === 'connected' || iceState === 'completed') { ctx.restarts = 0; setConn(ctx, 'connected'); }
+    else if (connectionState === 'failed' || iceState === 'failed') { if (ctx.conn !== 'failed') { setConn(ctx, 'reconnecting'); restartIce(ctx); } }
+    else if (connectionState === 'disconnected' || iceState === 'disconnected') { setConn(ctx, 'reconnecting'); schedule(ctx, 2500, () => { if (pc.connectionState !== 'connected' && pc.iceConnectionState !== 'connected') restartIce(ctx); }); }
+    else if (connectionState === 'connecting' && ctx.conn !== 'reconnecting') setConn(ctx, 'connecting');
+  }
+  function restartIce(ctx) {
+    if (state.rtc !== ctx || ctx.closed) return;
+    ctx.restarts += 1;
+    if (ctx.restarts > MAX_RESTARTS) { setConn(ctx, 'failed'); return; }
+    try { ctx.pc.restartIce(); } catch (error) { rtcError(ctx, error); }
+    schedule(ctx, 7000, () => { if (ctx.conn !== 'connected') restartIce(ctx); });
+  }
+
+  function attachOutgoing(ctx) {
+    if (!state.out || state.rtc !== ctx) return;
+    const tracks = { video: state.out.getVideoTracks()[0], audio: state.out.getAudioTracks()[0] };
+    for (const kind of ['video', 'audio']) {
+      const track = tracks[kind]; if (!track) continue;
+      if (ctx.senders[kind]) ctx.senders[kind].replaceTrack(track).catch(error => rtcError(ctx, error));
+      else ctx.senders[kind] = ctx.pc.addTrack(track, state.out);
+    }
+    applySenderParams(ctx);
+  }
+  function detachOutgoing() { const ctx = state.rtc; if (!ctx) return; Object.values(ctx.senders).forEach(sender => { if (sender) sender.replaceTrack(null).catch(() => {}); }); }
+  async function applySenderParams(ctx) {
+    const sender = ctx.senders.video; if (!sender || ctx.closed || !state.out) return;
+    try {
+      const parameters = sender.getParameters();
+      if (!parameters.encodings || !parameters.encodings.length) parameters.encodings = [{}];
+      parameters.encodings[0].maxBitrate = bitrateFor(prefs.quality); parameters.encodings[0].maxFramerate = prefs.fps;
+      parameters.degradationPreference = 'balanced';
+      await sender.setParameters(parameters);
+    } catch { /* antes da negociação o navegador ainda não aceita; tentamos de novo ao conectar */ }
+  }
+
+  async function pollStats() {
+    const ctx = state.rtc;
+    if (state.mode === 'local') { refreshStageStats(); }
+    else if (state.mode === 'remote' && state.stageHasFrames) {
+      let fps = 0; let width = video.videoWidth; let height = video.videoHeight;
+      try {
+        const report = await ctx.pc.getStats();
+        report.forEach(stat => { if (stat.type === 'inbound-rtp' && stat.kind === 'video') { fps = Math.round(stat.framesPerSecond || 0); width = stat.frameWidth || width; height = stat.frameHeight || height; } });
+      } catch { /* sem estatísticas */ }
+      if (!fps && video.getVideoPlaybackQuality) {
+        const total = video.getVideoPlaybackQuality().totalVideoFrames; const now = performance.now();
+        if (state.lastFrameAt) fps = Math.round(((total - state.lastFrameCount) * 1000) / (now - state.lastFrameAt));
+        state.lastFrameCount = total; state.lastFrameAt = now;
+      }
+      state.stats = { width, height, fps };
+    }
+    renderStats(); renderStage();
+  }
+
+  // ---------- salas ----------
+  function enterRoom(rawCode, role) {
+    const roomId = cleanRoom(rawCode);
+    if (!isValidRoom(roomId)) { showToast('Digite um código de sala válido (de 4 a 12 letras ou números).', 'error'); return false; }
+    if (state.roomId === roomId && state.es) return true;
+    if (state.roomId) leaveRoom({ quiet: true, keepCapture: true });
+    state.roomId = roomId; state.role = role; state.peer = null; state.announcedRoom = null; state.sigRetries = 0;
+    setRoomUrl(roomId); els.roomStatus.textContent = 'Conectando à sala…'; connectSignaling(); render(); return true;
+  }
+  function createRoom() {
+    if (state.creatingRoom) return; state.creatingRoom = true; setTimeout(() => { state.creatingRoom = false; }, 600); // um clique, uma sala
+    enterRoom(generateRoomCode(), 'host'); showToast('Sala criada. Copie o link e envie para a outra pessoa.');
+  }
+  function leaveRoom({ quiet = false, keepCapture = false } = {}) {
+    if (!state.roomId) return;
+    const leaving = state.roomId;
+    if (!keepCapture) stopCapture({ quiet: true });
+    closeSignaling(); destroyPeer();
+    state.roomId = null; state.role = null; state.peer = null; state.pairPending = null; state.earlySignals = []; state.viewingPaused = false; state.announcedRoom = null; state.lastPresenceKey = '';
+    clearRoomUrl(); els.roomStatus.textContent = 'Nenhuma sala conectada';
+    if (!state.out) clearStage(); else showLocal();
+    if (!quiet) logActivity(`Você saiu da sala ${leaving}`, '');
+    render();
+  }
+  async function copyInvite() {
+    const link = els.inviteLink.value;
+    if (!state.roomId || !link) { showToast('Crie ou entre em uma sala antes de copiar o link.', 'error'); return; }
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
+      else { els.inviteBox.hidden = false; els.inviteLink.focus(); els.inviteLink.select(); if (!document.execCommand('copy')) throw new Error('cópia bloqueada'); }
+      showToast('Link da sala copiado.', 'success'); logActivity('Link da sala copiado', '');
+    } catch (error) {
+      els.inviteBox.hidden = false; els.inviteLink.focus(); els.inviteLink.select();
+      showToast('Não consegui copiar sozinho. O link está selecionado: use Ctrl+C.', 'error');
+    }
+  }
+  function inviteFriend() { if (!state.roomId) { createRoom(); return; } void copyInvite(); }
+
+  function toggleViewing() {
+    if (state.viewingPaused) { state.viewingPaused = false; setReceivers('recvonly'); if (state.peer?.state === 'sharing' && state.rtc) { refreshStage(); } logActivity('Você voltou a assistir', ''); }
+    else { state.viewingPaused = true; setReceivers('inactive'); clearStage(); logActivity('Você parou de assistir', ''); }
+    render();
+  }
+  function setReceivers(direction) { // pausar de verdade: o transmissor para de enviar para você
+    const ctx = state.rtc; if (!ctx || state.out) return;
+    ctx.pc.getTransceivers().forEach(transceiver => { if (transceiver.receiver && transceiver.mid !== null && transceiver.direction !== 'stopped') { try { transceiver.direction = direction; } catch { /* ainda não negociado */ } } });
+  }
+
+  // ---------- painéis móveis ----------
+  function setDrawer(name, open) {
+    els.appShell.classList.toggle(`${name}-open`, open);
+    const other = name === 'sidebar' ? 'members' : 'sidebar'; if (open) els.appShell.classList.remove(`${other}-open`);
+    els.scrim.hidden = !els.appShell.classList.contains('sidebar-open') && !els.appShell.classList.contains('members-open'); render();
+  }
+
+  // ---------- eventos ----------
+  els.nameForm.addEventListener('submit', event => { event.preventDefault(); if (saveName(els.displayNameInput.value)) { unlockApp(); initRoomFromUrl(); } });
+  els.shareButton.addEventListener('click', () => (state.out ? stopCapture({ notice: 'Transmissão encerrada.' }) : startCapture()));
+  els.recordButton.addEventListener('click', () => (state.recorder?.state === 'recording' ? stopRecording() : startRecording()));
+  els.downloadButton.addEventListener('click', () => downloadRecording());
+  els.micButton.addEventListener('click', toggleMic);
+  els.systemAudioButton.addEventListener('click', () => toggleSystemAudio());
+  els.soundButton.addEventListener('click', () => enableSound(true));
+  els.viewButton.addEventListener('click', toggleViewing);
+  els.pipButton.addEventListener('click', togglePip);
+  els.fullscreenButton.addEventListener('click', toggleFullscreen);
+  els.retryButton.addEventListener('click', () => { if (!state.roomId) return; state.sigRetries = 0; connectSignaling(); showToast('Tentando conectar de novo…'); });
+  els.inviteFriendButton.addEventListener('click', inviteFriend);
+  els.roomChip.addEventListener('click', copyInvite);
+  els.copyInviteButton.addEventListener('click', copyInvite);
+  els.createRoomButton.addEventListener('click', createRoom);
+  els.railCreateRoom.addEventListener('click', createRoom);
+  els.joinRoomButton.addEventListener('click', () => enterRoom(els.roomInput.value, 'guest'));
+  els.roomInput.addEventListener('keydown', event => { if (event.key === 'Enter') enterRoom(els.roomInput.value, 'guest'); });
+  els.roomInput.addEventListener('input', () => { els.roomInput.value = cleanRoom(els.roomInput.value); });
+  els.leaveRoomButton.addEventListener('click', () => leaveRoom());
+  els.clearLogButton.addEventListener('click', () => { state.activities = []; renderActivity(); });
+  els.stageChannel.addEventListener('click', () => { setDrawer('sidebar', false); els.stageShell.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+  els.railBrand.addEventListener('click', () => els.stageShell.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  els.recordingsChannel.addEventListener('click', () => { renderRecordingsList(); setDrawer('sidebar', false); els.recordingsDialog.showModal(); });
+  els.recordingsClose.addEventListener('click', () => els.recordingsDialog.close());
+  const openSettings = () => { els.settingsNameInput.value = state.name; setDrawer('members', false); els.settingsDialog.showModal(); els.settingsNameInput.select(); };
+  els.settingsButton.addEventListener('click', openSettings); els.editNameButton.addEventListener('click', openSettings);
+  els.settingsCancel.addEventListener('click', () => els.settingsDialog.close());
+  els.settingsForm.addEventListener('submit', event => { event.preventDefault(); if (saveName(els.settingsNameInput.value)) { els.settingsDialog.close(); showToast('Nome atualizado.', 'success'); } });
+  els.menuButton.addEventListener('click', () => setDrawer('sidebar', !els.appShell.classList.contains('sidebar-open')));
+  els.sidebarClose.addEventListener('click', () => setDrawer('sidebar', false));
+  els.membersToggleButton.addEventListener('click', () => setDrawer('members', !els.appShell.classList.contains('members-open')));
+  els.membersClose.addEventListener('click', () => setDrawer('members', false));
+  els.scrim.addEventListener('click', () => { setDrawer('sidebar', false); setDrawer('members', false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') { if (state.pseudoFullscreen) setPseudoFullscreen(false); setDrawer('sidebar', false); setDrawer('members', false); } });
+
+  els.qualityOptions.addEventListener('click', event => { const button = event.target.closest('button'); if (!button) return; prefs.quality = Number(button.dataset.quality); savePrefs(); render(); if (state.out) applyLiveConstraints(); });
+  els.fpsOptions.addEventListener('click', event => { const button = event.target.closest('button'); if (!button) return; prefs.fps = Number(button.dataset.fps); savePrefs(); render(); if (state.out) applyLiveConstraints(); });
+  els.sourceSelect.addEventListener('change', () => { prefs.source = els.sourceSelect.value; savePrefs(); });
+  els.cursorToggle.addEventListener('change', () => { prefs.cursor = els.cursorToggle.checked; savePrefs(); if (state.out) showToast('O cursor vale a partir da próxima captura.'); });
+  els.systemAudioToggle.addEventListener('change', () => toggleSystemAudio(els.systemAudioToggle.checked));
+  els.microphoneToggle.addEventListener('change', async () => {
+    if (state.out) { if (els.microphoneToggle.checked) { if (await enableMic()) prefs.mic = true; } else { disableMic(); prefs.mic = false; } } else prefs.mic = els.microphoneToggle.checked;
+    savePrefs(); render();
   });
-  syncStatus();
-}
-function formatQualitySettings(track) { const settings = track?.getSettings?.() || {}; const width = settings.width || state.quality * 16 / 9; const height = settings.height || state.quality; const fps = Math.round(settings.frameRate || state.fps); return { width: Math.round(width), height: Math.round(height), fps }; }
-function updateCaptureMetrics() { const track = state.displayStream?.getVideoTracks()[0]; if (!track) return; const { width, height, fps } = formatQualitySettings(track); els.qualityBadge.textContent = `${width} × ${height}`; els.fpsBadge.textContent = `${fps} FPS`; els.resolutionMetric.textContent = `${width} × ${height}`; els.fpsMetric.textContent = `${fps} FPS`; }
-function updateAudioMetrics() { const system = Boolean(state.displayStream?.getAudioTracks().length); const mic = Boolean(state.micStream?.getAudioTracks().length); const label = system && mic ? 'Sistema + mic' : system ? 'Sistema' : mic ? 'Microfone' : 'Desligado'; els.audioMetric.textContent = label; els.audioSub.textContent = label === 'Desligado' ? 'Nenhuma fonte' : 'Faixa mixada'; els.systemAudioButton.classList.toggle('active', system); els.micButton.classList.toggle('active', mic); }
+  els.formatSelect.addEventListener('change', () => { prefs.format = els.formatSelect.value; savePrefs(); });
+  window.addEventListener('hashchange', () => { const code = roomFromHash(); if (code && code !== state.roomId && els.nameGate.hidden) enterRoom(code, 'guest'); });
+  window.addEventListener('beforeunload', event => {
+    state.display?.getTracks().forEach(track => track.stop()); state.micStream?.getTracks().forEach(track => track.stop()); state.es?.close();
+    if (state.recorder?.state === 'recording') { event.preventDefault(); event.returnValue = ''; }
+  });
 
-function requestedVideo() { const heights = { 1080: [1920, 1080], 720: [1280, 720], 480: [854, 480] }; const [width, height] = heights[state.quality]; return { width: { ideal: width, max: 1920 }, height: { ideal: height, max: 1080 }, frameRate: { ideal: state.fps, max: state.fps }, cursor: els.cursor.checked ? 'always' : 'never' }; }
-function addAudioTrack(stream, context, destination) { if (!stream?.getAudioTracks().length) return false; const source = context.createMediaStreamSource(stream); const gain = context.createGain(); gain.gain.value = 1; source.connect(gain).connect(destination); return true; }
-async function prepareMixedStream() {
-  if (!state.displayStream) return;
-  if (state.audioContext) {
-    const previousContext = state.audioContext; state.audioContext = null;
-    try { await previousContext.close(); } catch (error) { showToast('Não foi possível liberar o áudio anterior.', 'error'); }
+  // ---------- início ----------
+  function roomFromHash() { const value = new URLSearchParams(location.hash.replace(/^#/, '')).get('room'); return value ? cleanRoom(value) : ''; }
+  function initRoomFromUrl() { const code = roomFromHash(); if (code && isValidRoom(code)) enterRoom(code, 'guest'); }
+
+  function init() {
+    const formats = supportedFormats(type => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(type));
+    [...els.formatSelect.options].forEach(option => { option.hidden = formats.length > 0 && !formats.includes(option.value); option.disabled = option.hidden; });
+    if (!formats.includes(prefs.format) && formats.length) prefs.format = formats[0];
+    els.stage.volume = 1; loadRtcConfig();
+    setInterval(() => { pollStats(); if (state.activities.length) renderActivity(); if (state.mode !== 'empty' && video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 1000);
+    renderActivity(); renderRecordingsList(); render();
+    const saved = readStorage(NAME_KEY);
+    if (saved && lib.cleanName(saved, '')) { applyName(lib.cleanName(saved)); unlockApp(); initRoomFromUrl(); }
+    else els.displayNameInput.focus();
   }
-  const mixed = new MediaStream(state.displayStream.getVideoTracks()); const sources = [state.displayStream, state.micStream].filter(Boolean);
-  if (sources.some(stream => stream.getAudioTracks().length)) {
-    const context = new AudioContext(); const destination = context.createMediaStreamDestination(); sources.forEach(stream => addAudioTrack(stream, context, destination)); destination.stream.getAudioTracks().forEach(track => mixed.addTrack(track)); state.audioContext = context;
-    try { await context.resume(); } catch (error) { showToast('O áudio foi capturado, mas o navegador não ativou o mixer de áudio.', 'error'); }
-  }
-  state.mixedStream = mixed; updateAudioMetrics();
-}
-async function enableMicrophone() { if (state.micStream) return true; try { state.micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }); els.micState.textContent = 'Microfone ativo'; return true; } catch (error) { els.microphone.checked = false; els.micState.textContent = 'Permissão negada'; logActivity('Permissão do microfone não concedida', '!', 'mic-denied'); showToast('Permissão do microfone não concedida.', 'error'); return false; } }
-function disableMicrophone() { state.micStream?.getTracks().forEach(track => track.stop()); state.micStream = null; els.micState.textContent = 'Desativado'; }
-function chooseMime() { const preferred = els.format.value === 'webm-vp8' ? 'video/webm;codecs=vp8,opus' : els.format.value === 'webm' ? 'video/webm' : 'video/webm;codecs=vp9,opus'; const options = [preferred, 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']; return options.find(type => MediaRecorder.isTypeSupported?.(type)) || ''; }
-function bitrate() { return state.quality === 1080 ? 8000000 : state.quality === 720 ? 4500000 : 2500000; }
-
-async function startCapture() {
-  if (!navigator.mediaDevices?.getDisplayMedia) { showToast('Seu navegador não suporta captura de tela em HTTPS.', 'error'); return; }
-  if (state.capturePending) return;
-  state.capturePending = true; els.start.disabled = true; els.share.disabled = true; els.start.textContent = 'Aguardando seleção…'; els.share.textContent = 'Escolha uma fonte…';
-  let display = null;
-  try {
-    const source = els.source.value; els.systemAudio.checked = true;
-    display = await navigator.mediaDevices.getDisplayMedia({ video: requestedVideo(), audio: true, systemAudio: 'include', windowAudio: 'system', selfBrowserSurface: source === 'tab' ? 'include' : 'exclude', surfaceSwitching: 'include', preferCurrentTab: source === 'tab' });
-    if (!display.getVideoTracks().length) throw new DOMException('Nenhuma fonte de vídeo foi selecionada.', 'NotFoundError');
-    state.displayStream = display; const videoTrack = display.getVideoTracks()[0]; if (videoTrack) videoTrack.contentHint = 'detail'; videoTrack?.addEventListener('ended', handleCaptureEnded, { once: true });
-    if (els.microphone.checked) await enableMicrophone(); await prepareMixedStream(); showStageStream(display, 'local'); updateCaptureMetrics(); els.share.innerHTML = '<span>■</span> Parar compartilhamento'; els.end.disabled = false; els.record.disabled = false; els.previewStatus.textContent = 'AO VIVO'; logActivity(`Captura iniciada em ${els.qualityBadge.textContent}`, '↗', `capture-start-${Date.now()}`);
-    if (!display.getAudioTracks().length && !state.micStream) showToast('Vídeo iniciado. O navegador não entregou áudio para esta fonte; ative “Compartilhar com áudio” no seletor.', 'error'); else showToast('Captura iniciada com áudio solicitado.', 'success');
-    if (state.peerPresent) await negotiatePublisher();
-  } catch (error) {
-    display?.getTracks().forEach(track => track.stop()); state.displayStream = null; state.mixedStream = null;
-    const message = error?.name === 'NotAllowedError' || error?.name === 'AbortError' ? 'Seleção cancelada. Clique em Compartilhar tela e escolha uma fonte para continuar.' : error?.name === 'NotFoundError' ? 'Nenhuma fonte de tela foi encontrada.' : `Não foi possível iniciar o compartilhamento: ${error?.message || 'erro desconhecido'}`;
-    logActivity(message, '!', `capture-error-${error?.name || 'unknown'}`); showToast(message, 'error');
-  } finally {
-    state.capturePending = false; els.share.disabled = false;
-    if (!state.displayStream) { els.start.disabled = false; els.start.textContent = '▶  Começar captura'; els.share.innerHTML = '<span>▣</span> Compartilhar tela'; }
-  }
-}
-function handleCaptureEnded() { if (state.recorder?.state === 'recording') stopRecording(); stopCapture(false); logActivity('Compartilhamento encerrado pelo navegador', '■', 'capture-ended'); showToast('O compartilhamento foi encerrado.', ''); }
-function stopCapture(shouldLog = true) { if (state.recorder?.state === 'recording') stopRecording(); if (state.peerPresent) sendSignal({ type: 'stream-stopped' }); closePeer(); state.displayStream?.getTracks().forEach(track => track.stop()); disableMicrophone(); const previousContext = state.audioContext; state.audioContext = null; if (previousContext) previousContext.close().catch(error => showToast(`Não foi possível liberar o áudio: ${error.message}`, 'error')); state.displayStream = null; state.mixedStream = null; if (state.remoteStream) showStageStream(state.remoteStream, 'remote'); else setStageEmpty(); els.start.disabled = false; els.start.textContent = '▶  Começar captura'; els.share.disabled = false; els.share.innerHTML = '<span>▣</span> Compartilhar tela'; els.end.disabled = true; els.record.disabled = true; els.previewStatus.textContent = 'PRÉVIA'; els.qualityBadge.textContent = '1920 × 1080'; els.fpsBadge.textContent = `${state.fps} FPS`; els.resolutionMetric.textContent = '—'; els.fpsMetric.textContent = '—'; els.audioMetric.textContent = 'Desligado'; els.audioSub.textContent = 'Nenhuma fonte'; syncStatus(); if (shouldLog) logActivity('Transmissão encerrada', '■', 'capture-stopped'); }
-function startRecording() { if (!state.mixedStream || !state.mixedStream.getVideoTracks().length) { showToast('Inicie a captura antes de gravar.', 'error'); return; } const mimeType = chooseMime(); try { state.recorder = new MediaRecorder(state.mixedStream, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrate(), audioBitsPerSecond: 128000 }); try { state.recorder.start(1000); } catch (error) { state.recorder = null; throw error; } } catch (error) { showToast(`Não foi possível iniciar a gravação: ${error.message}`, 'error'); logActivity(`Falha na gravação: ${error.message}`, '!', `record-error-${Date.now()}`); return; } state.chunks = []; state.lastBlob = null; els.download.disabled = true; state.recorder.ondataavailable = event => { if (event.data.size) state.chunks.push(event.data); }; state.recorder.onstop = finishRecording; state.recordingStartedAt = Date.now(); state.timerId = setInterval(updateTimer, 250); els.stageShell.classList.add('recording'); els.record.classList.add('active'); els.record.innerHTML = '<span>■</span> Parar'; els.previewStatus.textContent = 'GRAVANDO'; els.recordingMetric.textContent = 'Gravando'; els.recordingSub.textContent = mimeType || 'WebM'; syncStatus(); logActivity('Gravação iniciada', '●', `record-start-${Date.now()}`); }
-function stopRecording() { if (!state.recorder || state.recorder.state === 'inactive') return; state.recorder.stop(); clearInterval(state.timerId); state.timerId = null; els.stageShell.classList.remove('recording'); els.record.classList.remove('active'); els.record.innerHTML = '<span>●</span> Gravar'; els.previewStatus.textContent = state.displayStream ? 'AO VIVO' : 'PRÉVIA'; syncStatus(); }
-function finishRecording() { const mime = state.recorder?.mimeType || 'video/webm'; state.lastBlob = new Blob(state.chunks, { type: mime }); els.download.disabled = false; els.recordingMetric.textContent = `${(state.lastBlob.size / 1048576).toFixed(1)} MB`; els.recordingSub.textContent = 'Pronta para baixar'; logActivity(`Gravação finalizada • ${(state.lastBlob.size / 1048576).toFixed(1)} MB`, '✓', `record-finished-${Date.now()}`); }
-function downloadRecording() { if (!state.lastBlob) { showToast('Ainda não existe uma gravação para baixar.', 'error'); return; } const url = URL.createObjectURL(state.lastBlob); const anchor = document.createElement('a'); anchor.href = url; anchor.download = `zyz-${new Date().toISOString().replace(/[:.]/g, '-')}.webm`; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); logActivity('Download iniciado', '↓', `download-${Date.now()}`); }
-
-function randomRoomCode() { return Math.random().toString(36).slice(2, 8).toUpperCase(); }
-function roomInvite(roomId) { return `${location.origin}${location.pathname}#room=${encodeURIComponent(roomId)}`; }
-function setRoomUrl(roomId) { history.replaceState({}, '', `${location.pathname}#room=${encodeURIComponent(roomId)}`); }
-function clearRoomUrl() { history.replaceState({}, '', location.pathname); }
-function sendSignal(message) { if (!state.roomId || !state.clientId) return; fetch('/signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId: state.roomId, clientId: state.clientId, message }) }).then(response => { if (!response.ok) throw new Error(`Servidor respondeu ${response.status}`); }).catch(error => { const now = Date.now(); if (now - state.lastSignalFailureAt > 4000) { state.lastSignalFailureAt = now; showToast('A conexão com a sala caiu. Tentando reconectar…', 'error'); logActivity(`Falha de sinalização: ${error.message}`, '!', 'signal-failure'); } }); }
-async function loadRtcConfig() { if (state.rtcConfig) return state.rtcConfig; try { const response = await fetch('/config', { cache: 'no-store' }); if (!response.ok) throw new Error(`Servidor respondeu ${response.status}`); state.rtcConfig = await response.json(); } catch (error) { state.rtcConfig = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }; showToast('Configuração avançada indisponível; usando conexão STUN básica.', 'error'); logActivity(`Configuração WebRTC indisponível: ${error.message}`, '!', 'rtc-config-failure'); } return state.rtcConfig; }
-function closePeer() { clearTimeout(state.reconnectTimer); state.reconnectTimer = null; if (state.peerConnection) { state.peerConnection.ontrack = null; state.peerConnection.onicecandidate = null; state.peerConnection.onconnectionstatechange = null; state.peerConnection.oniceconnectionstatechange = null; state.peerConnection.close(); } state.peerConnection = null; state.pendingCandidates = []; state.negotiating = false; }
-function scheduleReconnect() {
-  if (!state.peerPresent || !state.roomId) return;
-  clearTimeout(state.reconnectTimer); const delay = Math.min(1000 * (2 ** state.reconnectAttempts), 8000); state.reconnectAttempts = Math.min(state.reconnectAttempts + 1, 4);
-  state.reconnectTimer = setTimeout(() => { if (state.mixedStream) void negotiatePublisher(true); else sendSignal({ type: 'request-offer' }); }, delay);
-}
-async function makePeerConnection() {
-  const pc = new RTCPeerConnection(await loadRtcConfig()); state.peerConnection = pc;
-  pc.onicecandidate = ({ candidate }) => { if (candidate) sendSignal({ type: 'ice-candidate', candidate }); };
-  pc.ontrack = ({ streams }) => { if (!streams[0]) return; showStageStream(streams[0], 'remote'); els.emptyTitle.textContent = 'Aguardando transmissão'; els.emptySubtitle.textContent = 'O vídeo remoto aparecerá aqui.'; logActivity('Transmissão recebida na sala', '↙', 'remote-stream-received'); };
-  pc.onconnectionstatechange = () => { const connected = ['connected', 'completed'].includes(pc.connectionState); if (connected) { state.reconnectAttempts = 0; state.peerPresent = true; setRoomPresence('Conectado', true, state.peerName); syncStatus(); } if (['failed', 'disconnected'].includes(pc.connectionState)) { setRoomPresence('Reconectando…'); scheduleReconnect(); } };
-  pc.oniceconnectionstatechange = () => { if (['failed', 'disconnected'].includes(pc.iceConnectionState)) { setRoomPresence('Reconectando…'); scheduleReconnect(); } };
-  return pc;
-}
-async function negotiatePublisher(iceRestart = false) {
-  if (!state.peerPresent || !state.mixedStream) return;
-  if (state.negotiating) { state.renegotiate = true; return; }
-  state.negotiating = true; closePeer(); state.negotiating = true;
-  try { const pc = await makePeerConnection(); state.mixedStream.getTracks().forEach(track => pc.addTrack(track, state.mixedStream)); const videoSender = pc.getSenders().find(sender => sender.track?.kind === 'video'); if (videoSender) { const parameters = videoSender.getParameters(); parameters.encodings = parameters.encodings?.length ? parameters.encodings : [{}]; parameters.encodings[0].maxBitrate = bitrate(); parameters.encodings[0].maxFramerate = state.fps; parameters.degradationPreference = 'maintain-resolution'; try { await videoSender.setParameters(parameters); } catch (error) { logActivity(`O navegador não aplicou o limite avançado de vídeo: ${error.message}`, '!', 'video-parameters-failure'); } } const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined); await pc.setLocalDescription(offer); sendSignal({ type: 'offer', offer }); } catch (error) { logActivity(`Falha ao conectar: ${error.message}`, '!', `peer-error-${Date.now()}`); showToast(`Falha ao conectar à transmissão: ${error.message}`, 'error'); } finally { state.negotiating = false; if (state.renegotiate) { state.renegotiate = false; negotiatePublisher(); } }
-}
-async function handleSignal(message) {
-  if (message.type === 'error') { els.roomStatus.textContent = message.message; showToast(message.message, 'error'); logActivity(message.message, '!', `server-error-${message.message}`); return; }
-  if (message.type === 'joined') { state.roomId = message.roomId; els.roomInput.value = message.roomId; els.roomLabel.textContent = `Sala ${message.roomId}`; els.inviteLink.value = roomInvite(message.roomId); els.inviteBox.hidden = false; els.roomStatus.textContent = state.role === 'host' ? 'Sala criada — envie o convite' : 'Você entrou na sala'; setRoomPresence(state.role === 'host' ? 'Aguardando alguém entrar' : 'Conectando ao transmissor'); els.youTag.textContent = state.role === 'host' ? 'TRANSMISSOR' : 'VOCÊ'; logActivity(state.role === 'host' ? `Sala ${message.roomId} criada` : `Entrou na sala ${message.roomId}`, '⌁', `room-${state.role}-${message.roomId}`); syncStatus(); return; }
-  if (message.type === 'peer-joined' || message.type === 'peer-present') { state.peerPresent = true; state.peerName = message.name || 'Pessoa na sala'; setRoomPresence(state.role === 'host' ? 'Pessoa conectada' : 'Transmissor encontrado', true, state.peerName); logActivity(`${state.peerName} entrou na sala`, '＋', `peer-joined-${state.peerName}`); syncStatus(); if (state.mixedStream) await negotiatePublisher(); return; }
-  if (message.type === 'offer' && !state.mixedStream && !state.viewingPaused) { closePeer(); const pc = await makePeerConnection(); await pc.setRemoteDescription(message.offer); for (const candidate of state.pendingCandidates) { try { await pc.addIceCandidate(candidate); } catch (error) { logActivity(`Candidato ICE rejeitado: ${error.message}`, '!', 'ice-candidate-failure'); } } state.pendingCandidates = []; const answer = await pc.createAnswer(); await pc.setLocalDescription(answer); sendSignal({ type: 'answer', answer }); return; }
-  if (message.type === 'answer' && state.mixedStream && state.peerConnection) { await state.peerConnection.setRemoteDescription(message.answer); return; }
-  if (message.type === 'ice-candidate') { if (state.peerConnection?.remoteDescription) { try { await state.peerConnection.addIceCandidate(message.candidate); } catch (error) { logActivity(`Candidato ICE rejeitado: ${error.message}`, '!', 'ice-candidate-failure'); } } else state.pendingCandidates.push(message.candidate); return; }
-  if (message.type === 'request-offer' && state.mixedStream) { state.peerPresent = true; await negotiatePublisher(true); return; }
-  if (message.type === 'stream-stopped' && !state.mixedStream) { state.remoteStream = null; setStageEmpty('Aguardando transmissão', 'O transmissor ainda não iniciou a captura.'); setRoomPresence('Transmissor conectado', true); syncStatus(); logActivity('O transmissor encerrou a captura', '■', 'remote-stream-stopped'); return; }
-  if (message.type === 'viewing-stopped' && state.mixedStream) { closePeer(); return; }
-  if (message.type === 'peer-left') { state.peerPresent = false; state.peerName = ''; closePeer(); if (state.remoteStream) { state.remoteStream = null; setStageEmpty('Aguardando transmissão', 'A outra pessoa ainda não iniciou a captura.'); } setRoomPresence('Aguardando alguém entrar'); syncStatus(); logActivity('A outra pessoa saiu da sala', '←', 'peer-left'); }
-}
-function connectRoom(roomId, role) { state.signalSource?.close(); closePeer(); state.role = role; state.roomId = roomId; state.clientId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`; state.peerPresent = false; state.peerName = ''; const endpoint = new URL('/signal', location.origin); endpoint.searchParams.set('room', roomId); endpoint.searchParams.set('role', role); endpoint.searchParams.set('clientId', state.clientId); endpoint.searchParams.set('name', state.displayName); const source = new EventSource(endpoint); state.signalSource = source; els.roomStatus.textContent = 'Conectando…'; setRoomPresence('Conectando…'); source.onmessage = event => handleSignal(JSON.parse(event.data)); source.onerror = () => { if (state.signalSource === source) { els.roomStatus.textContent = 'Servidor desconectado — tente entrar novamente'; setRoomPresence('Servidor desconectado'); showToast('A conexão com a sala caiu.', 'error'); } }; }
-function createRoom() { const roomId = randomRoomCode(); setRoomUrl(roomId); connectRoom(roomId, 'host'); }
-function joinRoom() { const roomId = els.roomInput.value.trim().toUpperCase(); if (roomId.length < 4) { showToast('Digite um código de sala válido.', 'error'); return; } setRoomUrl(roomId); connectRoom(roomId, 'guest'); }
-function stopViewing() { if (!state.remoteStream || state.mixedStream) return; state.viewingPaused = true; state.remoteStream = null; closePeer(); sendSignal({ type: 'viewing-stopped' }); setStageEmpty('Transmissão pausada', 'Clique em “Voltar a assistir” para retomar.'); els.viewButton.hidden = false; els.viewButton.textContent = '▶  Voltar a assistir'; els.viewButton.setAttribute('aria-label', 'Voltar a assistir'); els.viewButton.title = 'Voltar a assistir'; els.stageEmpty.hidden = false; els.stageShell.classList.remove('has-media'); syncStatus(); logActivity('Você parou de assistir', '■', 'viewing-stopped'); }
-function resumeViewing() { if (!state.viewingPaused || !state.peerPresent || state.mixedStream) return; state.viewingPaused = false; els.viewButton.hidden = true; sendSignal({ type: 'request-offer' }); setRoomPresence('Reconectando…', true, state.peerName); showToast('Reconectando à transmissão…'); }
-function toggleViewing() { if (state.viewingPaused) resumeViewing(); else stopViewing(); }
-function leaveRoom() { state.signalSource?.close(); state.signalSource = null; closePeer(); state.roomId = null; state.role = null; state.clientId = null; state.peerPresent = false; state.peerName = ''; state.viewingPaused = false; els.roomLabel.textContent = 'Sala sem sala'; els.inviteBox.hidden = true; els.roomInput.value = ''; els.roomStatus.textContent = 'Nenhuma sala conectada'; els.youTag.textContent = 'VOCÊ'; setRoomPresence('Crie uma sala para convidar'); clearRoomUrl(); syncStatus(); logActivity('Você saiu da sala', '↪', 'room-left'); }
-async function copyInvite() {
-  const link = els.inviteLink.value;
-  if (!state.roomId || !link) { showToast('Crie ou entre em uma sala antes de copiar o convite.', 'error'); return; }
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link);
-    else { els.inviteLink.focus(); els.inviteLink.select(); document.execCommand('copy'); }
-    els.copyInvite.textContent = '✓';
-    showToast('Link copiado.', 'success');
-    logActivity('Link da sala copiado', '↗', `link-copied-${link}`);
-    setTimeout(() => { els.copyInvite.textContent = '▣'; }, 1800);
-  } catch (error) {
-    els.inviteLink.focus(); els.inviteLink.select();
-    showToast(`Não foi possível copiar automaticamente: ${error.message || 'selecione e copie o link'}.`, 'error');
-  }
-}
-function inviteFriend() { if (!state.roomId) { createRoom(); showToast('Sala criada. Copie o convite quando ela conectar.'); return; } void copyInvite(); }
-
-async function setMicrophoneEnabled(enabled) { if (enabled) await enableMicrophone(); else disableMicrophone(); els.microphone.checked = Boolean(state.micStream); if (state.displayStream) { if (state.recorder?.state === 'recording') stopRecording(); await prepareMixedStream(); if (state.peerPresent) await negotiatePublisher(); } updateAudioMetrics(); }
-async function toggleMic() { await setMicrophoneEnabled(!state.micStream); }
-function toggleSystemAudio() { els.systemAudio.checked = true; els.systemAudioButton.classList.add('active'); showToast('O áudio fica sempre ativado quando o navegador oferecer essa opção.'); }
-function activateRemoteAudio() { els.stage.muted = false; els.stage.play().then(() => { els.audioActivation.hidden = true; }).catch(() => showToast('Clique novamente para liberar o áudio.', 'error')); }
-async function toggleFullscreen() { try { if (document.fullscreenElement) await document.exitFullscreen(); else await els.stageShell.requestFullscreen(); } catch { showToast('O navegador bloqueou o modo tela cheia.', 'error'); } }
-
-els.nameForm.addEventListener('submit', saveDisplayName); els.start.addEventListener('click', startCapture); els.share.addEventListener('click', () => state.displayStream ? stopCapture() : startCapture()); els.end.addEventListener('click', () => stopCapture()); els.record.addEventListener('click', () => state.recorder?.state === 'recording' ? stopRecording() : startRecording()); els.download.addEventListener('click', downloadRecording); els.micButton.addEventListener('click', toggleMic); els.sidebarMicButton.addEventListener('click', toggleMic); els.sidebarAudioButton.addEventListener('click', toggleSystemAudio); els.sidebarSettingsButton.addEventListener('click', openCaptureSettings); els.systemAudioButton.addEventListener('click', toggleSystemAudio); els.viewButton.addEventListener('click', toggleViewing); els.activateAudio.addEventListener('click', activateRemoteAudio); els.fullscreen.addEventListener('click', toggleFullscreen); els.membersToggle.addEventListener('click', toggleMembersPanel); els.membersClose.addEventListener('click', () => setMembersPanelOpen(false)); els.createRoom.addEventListener('click', createRoom); els.railCreateRoom.addEventListener('click', createRoom); els.railBrand.addEventListener('click', focusStage); els.sidebarHelp.addEventListener('click', showHelp); els.stageChannel.addEventListener('click', focusStage); els.recordingsChannel.addEventListener('click', showRecordings); els.inviteFriend.addEventListener('click', inviteFriend); els.headerCopy.addEventListener('click', copyInvite); els.joinRoom.addEventListener('click', joinRoom); els.leaveRoom.addEventListener('click', leaveRoom); els.roomInput.addEventListener('keydown', event => { if (event.key === 'Enter') joinRoom(); });
-els.copyInvite.addEventListener('click', copyInvite);
-els.clearLog.addEventListener('click', () => { state.activities = []; state.activityKeys.clear(); els.activity.innerHTML = '<div class="activity-empty">Nenhuma atividade ainda.</div>'; }); els.fpsRange.addEventListener('input', event => { state.fps = Number(event.target.value); els.fpsValue.textContent = `${state.fps} FPS`; if (state.displayStream) showToast('A taxa de quadros será aplicada na próxima captura.'); }); $('#qualityOptions').addEventListener('click', event => { const button = event.target.closest('button'); if (!button) return; state.quality = Number(button.dataset.quality); document.querySelectorAll('#qualityOptions button').forEach(item => item.classList.toggle('active', item === button)); if (state.displayStream) showToast('A qualidade será aplicada na próxima captura.'); }); els.microphone.addEventListener('change', event => setMicrophoneEnabled(event.target.checked)); els.systemAudio.addEventListener('change', () => { els.systemAudio.checked = true; els.systemAudioButton.classList.add('active'); }); els.theme.addEventListener('click', () => document.body.classList.toggle('light')); els.stage.addEventListener('click', () => { if (state.remoteStream && els.stage.paused) activateRemoteAudio(); });
-const volumeRange = $('#volumeRange'); volumeRange.value = localStorage.getItem(VOLUME_KEY) || '1'; volumeRange.addEventListener('input', event => { els.stage.volume = Number(event.target.value); localStorage.setItem(VOLUME_KEY, event.target.value); revealStageControls(); }); els.stage.addEventListener('volumechange', () => { volumeRange.value = String(els.stage.volume); localStorage.setItem(VOLUME_KEY, els.stage.volume); }); els.stageShell.addEventListener('pointermove', revealStageControls); els.stageShell.addEventListener('pointerdown', revealStageControls); els.stageShell.addEventListener('touchstart', revealStageControls, { passive: true }); document.addEventListener('fullscreenchange', () => { els.fullscreen.textContent = document.fullscreenElement ? '⛶' : '⛶'; }); window.addEventListener('beforeunload', () => { clearControlsTimer(); state.displayStream?.getTracks().forEach(track => track.stop()); state.micStream?.getTracks().forEach(track => track.stop()); state.signalSource?.close(); });
-
-function initializeRoomFromUrl() { const roomFromUrl = new URLSearchParams(location.hash.replace(/^#/, '')).get('room'); if (roomFromUrl) { const roomId = roomFromUrl.toUpperCase(); els.roomInput.value = roomId; els.emptyTitle.textContent = 'Aguardando transmissão'; els.emptySubtitle.textContent = 'A outra pessoa ainda não iniciou a captura.'; connectRoom(roomId, 'guest'); } }
-const savedDisplayName = localStorage.getItem(DISPLAY_NAME_KEY); if (savedDisplayName) { applyDisplayName(savedDisplayName); unlockApp(); initializeRoomFromUrl(); } else { els.displayNameInput.focus(); }
+  init();
+})();
