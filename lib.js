@@ -58,7 +58,7 @@
     const [width, height] = QUALITY_SIZES[quality] || QUALITY_SIZES[1080];
     const surface = { screen: 'monitor', window: 'window', tab: 'browser' }[source];
     return {
-      width: { ideal: width, max: 1920 }, height: { ideal: height, max: 1080 },
+      width: { ideal: width, max: width }, height: { ideal: height, max: height },
       frameRate: { ideal: fps, max: fps }, cursor: cursor ? 'always' : 'never',
       ...(surface ? { displaySurface: surface } : {})
     };
@@ -73,5 +73,13 @@
     return peerState === 'sharing' ? 'Transmitindo' : peerState === 'watching' ? 'Assistindo' : 'Na sala';
   }
 
-  return { ROOM_ALPHABET, cleanRoom, isValidRoom, cleanClientId, cleanName, generateRoomCode, generateClientId, formatTime, formatBytes, pickMime, supportedFormats, bitrateFor, videoConstraints, memberState };
+  function frameRate(previous, current) {
+    if (!previous || current.id !== previous.id) return null;
+    const elapsed = current.time - previous.time;
+    const frames = current.frames - previous.frames;
+    if (![previous.frames, current.frames, elapsed].every(Number.isFinite) || elapsed <= 0 || frames < 0) return null;
+    return Math.round(frames * 1000 / elapsed);
+  }
+
+  return { frameRate, ROOM_ALPHABET, cleanRoom, isValidRoom, cleanClientId, cleanName, generateRoomCode, generateClientId, formatTime, formatBytes, pickMime, supportedFormats, bitrateFor, videoConstraints, memberState };
 });

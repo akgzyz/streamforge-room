@@ -1,6 +1,8 @@
 # zyz
 
-Sala de transmissão de tela e áudio no navegador. Uma pessoa compartilha a tela, a outra assiste ao vivo pelo link. O vídeo vai direto entre os navegadores (WebRTC); o servidor só faz a sinalização da conexão e não guarda nada.
+Sala de transmissão de tela e áudio no navegador e no Android. Uma pessoa compartilha a tela e a outra assiste ao vivo pelo link. O WebRTC conecta os participantes diretamente ou por um retransmissor TURN. O servidor de salas faz a sinalização e não armazena a mídia.
+
+No Android, baixe o [instalador assinado](https://streamforge-room.onrender.com/zyz.apk) em Membros. Consulte o [guia do aplicativo](android/README.md) para compartilhar som interno, interromper a captura ou gerar outra versão. O servidor entrega o APK em fluxo a partir de `downloads/zyz-1.2.apk`.
 
 ## Rodar no computador
 
@@ -19,6 +21,8 @@ Sala de transmissão de tela e áudio no navegador. Uma pessoa compartilha a tel
 Sem TURN, quem estiver em redes que bloqueiam conexão direta (4G de algumas operadoras, redes de empresa) pode não conseguir conectar. O app avisa "Não foi possível conectar" nesse caso.
 
 ## Testes
+
+Para medir a transmissão local, use `node tests/measure.js 15 --limit` após instalar o Playwright indicado abaixo. Dois navegadores trocam uma animação e um tom sintéticos durante três intervalos de cinco segundos. No segundo intervalo, o emissor limita o vídeo a 80 kbit/s. Use `node tests/measure.js 300` para cinco minutos sem essa limitação. Esses ensaios não medem o desempenho do Android.
 
 - `npm run lint` e `npm run build`: checagem de sintaxe.
 - `npm test`: funções puras e servidor de sinalização (não precisa instalar nada).

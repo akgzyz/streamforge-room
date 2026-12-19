@@ -1,0 +1,16 @@
+plugins { id 'com.android.application' }
+
+android { namespace 'com.zyz.mobile'; compileSdk 35
+    defaultConfig { applicationId 'com.zyz.mobile'; minSdk 26; targetSdk 35; versionCode 3; versionName '1.2' }
+    buildTypes {
+        debug { applicationIdSuffix '.test'; versionNameSuffix '-teste' }
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}
+
+dependencies {
+    implementation 'io.github.webrtc-sdk:android:150.7871.10'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}

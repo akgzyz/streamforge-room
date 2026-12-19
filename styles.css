@@ -167,3 +167,13 @@ input[type=range]{padding:0;border:0;background:none;accent-color:#a78bfa}
 @media (pointer:coarse){.stage-volume{display:none}}
 @media (max-width:900px),(pointer:coarse){.icon-button,.mini-icon,.members-panel .icon-button.small{width:44px;height:44px}.room-chip,.status-pill{height:44px}.channel-button,.segmented button{min-height:44px}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.apk-link{display:flex;justify-content:center;align-items:center;min-height:44px;color:#e9ddff;text-decoration:underline;text-underline-offset:3px}
+@media (max-width:640px){
+  .dock{max-width:calc(100% - 8px);flex-wrap:wrap;justify-content:center}
+  .stage-volume:not([hidden]){display:flex;bottom:auto;top:42px;right:8px}
+  .stat-card strong{overflow-wrap:anywhere}
+}
+@media (max-height:480px) and (orientation:landscape){
+  .stage:not(:fullscreen){max-height:calc(100dvh - 54px)}
+  .stage.pseudo-fullscreen{max-height:100dvh}
+}

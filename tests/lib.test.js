@@ -23,8 +23,8 @@ test('cleanRoom e isValidRoom normalizam e validam códigos digitados', () => {
 });
 
 test('cleanName remove marcação, limita o tamanho e usa o padrão quando vazio', () => {
-  assert.equal(lib.cleanName('  Ruan   Silva  '), 'Ruan Silva');
-  assert.equal(lib.cleanName('<b>diaz</b>'), 'bdiaz/b');
+  assert.equal(lib.cleanName('  Origem   Silva  '), 'Origem Silva');
+  assert.equal(lib.cleanName('<b>destino</b>'), 'bdestino/b');
   assert.equal(lib.cleanName('x'.repeat(60)).length, 24);
   assert.equal(lib.cleanName('   '), 'Pessoa na sala');
   assert.equal(lib.cleanName('', ''), '');
@@ -65,4 +65,24 @@ test('memberState descreve Transmitindo, Assistindo, Conectando e Reconectando',
   assert.equal(lib.memberState({ ...base, connection: 'connecting', isSelf: false, peerState: 'sharing' }), 'Conectando…');
   assert.equal(lib.memberState({ ...base, connection: 'reconnecting', isSelf: true, sharing: true }), 'Reconectando…');
   assert.equal(lib.memberState({ ...base, signalOnline: false, isSelf: false, peerState: 'idle' }), 'Reconectando…');
+});
+
+test('FPS usa o intervalo real e descarta outra faixa, tempo inválido e reset', () => {
+  const start = { id:'a', time:250, frames:90 };
+  for (const sample of [{id:'b',time:500,frames:10},{id:'a',time:251,frames:0},
+    {id:'a',time:250,frames:99},{id:'a',time:1000,frames:null}])
+    assert.equal(lib.frameRate(start,sample),null);
+  assert.equal(lib.frameRate(null,start),null);
+  assert.equal(lib.frameRate(start,{id:'a',time:2250,frames:150}),30);
+  assert.equal(lib.frameRate(start,{id:'a',time:275,frames:90}),0);
+});
+
+test('nove perfis respeitam o teto, a fonte e o cursor', () => {
+  for (const quality of [480,720,1080]) for (const fps of [15,30,60]) {
+    const v = lib.videoConstraints({quality,fps,cursor:false,source:'window'});
+    assert.equal(v.height.max,quality);
+    assert.equal(v.frameRate.max,fps);
+    assert.equal(v.cursor,'never');
+    assert.equal(v.displaySurface,'window');
+  }
 });

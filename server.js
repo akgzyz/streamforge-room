@@ -139,6 +139,19 @@ function rtcConfig() {
 
 function serveStatic(req, res) {
   const { pathname } = new URL(req.url, 'http://localhost');
+  if (pathname === '/zyz.apk' && ['GET','HEAD'].includes(req.method)) {
+    const file = path.join(ROOT, 'downloads', 'zyz-1.2.apk');
+    return fs.stat(file, (error, stat) => {
+      if (error) { res.writeHead(404, SECURITY_HEADERS); return res.end('Instalador indisponível'); }
+      res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type':'application/vnd.android.package-archive',
+        'Content-Disposition':'attachment; filename="zyz-1.2.apk"', 'Content-Length':stat.size, 'Cache-Control':'no-cache' });
+      if (req.method === 'HEAD') return res.end();
+      const stream = fs.createReadStream(file);
+      stream.on('error', () => res.destroy());
+      res.on('close', () => stream.destroy());
+      stream.pipe(res);
+    });
+  }
   const entry = STATIC_FILES.get(pathname);
   if (!entry || (req.method !== 'GET' && req.method !== 'HEAD')) { res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Não encontrado'); }
   fs.readFile(path.join(ROOT, entry[0]), (error, data) => {

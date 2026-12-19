@@ -10,6 +10,8 @@
   const MAX_RESTARTS = 4;
   const HIDE_CONTROLS_MS = 3000;
   const MAX_RECORDINGS = 5;
+  const MAX_BYTES = 256 * 1024 * 1024;
+  const downloads = new Set();
 
   // ---------- util ----------
   const $ = id => document.getElementById(id);
@@ -53,9 +55,9 @@
     peer: null, pairPending: null, earlySignals: [], rtc: null, rtcGen: 0, rtcConfig: null,
     // palco
     mode: 'empty', stageHasFrames: false, remoteFrames: false, viewingPaused: false, soundOn: false, needsGesture: false, playAttempt: 0, pseudoFullscreen: false,
-    stats: { width: 0, height: 0, fps: 0 }, lastFrameCount: 0, lastFrameAt: 0, hideTimer: null,
+    stats: { width: 0, height: 0, fps: 0 }, frameSample: null, statsTimer: null, hideTimer: null,
     // captura
-    capturePending: false, display: null, out: null, audio: null, micStream: null,
+    captureId: 0, capturePending: false, micId: 0, micPending: false, display: null, out: null, audio: null, micStream: null,
     // gravação
     recorder: null, recStart: 0, recordings: [], recordingSource: null,
     // interface
@@ -102,8 +104,9 @@
   function pillInfo() {
     const conn = connection();
     if (state.recorder && state.recorder.state === 'recording') return ['Gravando', 'live'];
+    if (state.signalFailed) return ['Sem conexão','error'];
     if (state.roomId && !state.signalOnline) return ['Reconectando…', 'warn'];
-    if (state.out) return state.roomId ? ['Ao vivo', 'live'] : ['Prévia local', 'live'];
+    if (state.out) return state.peer && conn === 'connected' ? ['Ao vivo', 'live'] : ['Prévia local', 'live'];
     if (isWatching()) return ['Assistindo', 'live'];
     if (!state.roomId) return ['Pronto para transmitir', ''];
     if (!state.peer) return ['Aguardando alguém entrar', ''];
@@ -168,7 +171,7 @@
     if (window.isSecureContext === false) return 'A captura de tela exige uma conexão segura (HTTPS). Abra o endereço https do zyz.';
     const mobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
     return mobile
-      ? 'Este navegador móvel não oferece captura de tela nesta página. No Android, tente o Chrome atualizado; no iPhone/iPad, a captura pelo navegador é limitada pelo sistema.'
+      ? 'Aqui você pode assistir. Para compartilhar a tela no Android, abra Membros e baixe o aplicativo zyz.'
       : 'Este aparelho ou navegador não permite compartilhar a tela. Você pode assistir às transmissões. Para transmitir, use Chrome, Edge ou Firefox no computador.';
   }
 
@@ -187,16 +190,17 @@
     const peerSharing = state.peer?.state === 'sharing';
     const remote = state.mode === 'remote';
     setButton(els.shareButton, {
-      hidden: false, icon: sharing ? 'i-stop' : 'i-screen', text: sharing ? 'Parar transmissão' : state.capturePending ? 'Escolha uma fonte…' : 'Compartilhar tela',
-      label: sharing ? 'Parar transmissão' : 'Compartilhar tela', disabled: state.capturePending || (!sharing && peerSharing),
+      hidden: false, icon: sharing ? 'i-stop' : 'i-screen', text: sharing ? 'Parar transmissão' : state.capturePending ? 'Cancelar captura' : 'Compartilhar tela',
+      label: sharing ? 'Parar transmissão' : state.capturePending ? 'Cancelar captura' : 'Compartilhar tela', disabled: !sharing && !state.capturePending && peerSharing,
       title: !sharing && peerSharing ? `${state.peer.name} já está transmitindo` : sharing ? 'Parar transmissão' : 'Compartilhar tela'
     });
     els.shareButton.classList.toggle('stop', sharing);
-    const micOn = Boolean(state.micStream);
-    setButton(els.micButton, { hidden: !canCapture, icon: micOn ? 'i-mic' : 'i-mic-off', label: micOn ? 'Desligar microfone' : 'Ligar microfone', pressed: micOn });
+    const micOn = state.out ? Boolean(state.micStream) : prefs.mic;
+    els.microphoneToggle.disabled = state.micPending || state.capturePending;
+    setButton(els.micButton, { disabled: state.micPending || state.capturePending, hidden: !canCapture, icon: micOn ? 'i-mic' : 'i-mic-off', label: micOn ? 'Desligar microfone' : 'Ligar microfone', pressed: micOn });
     setButton(els.systemAudioButton, { hidden: !canCapture, icon: prefs.systemAudio ? 'i-volume' : 'i-volume-off', label: prefs.systemAudio ? 'Desativar áudio do sistema' : 'Ativar áudio do sistema', pressed: prefs.systemAudio });
     const recording = state.recorder && state.recorder.state === 'recording';
-    setButton(els.recordButton, { disabled: !recording && !recordSource(), text: recording ? 'Parar gravação' : 'Gravar', label: recording ? 'Parar gravação' : 'Gravar', icon: recording ? 'i-stop' : 'i-record' });
+    setButton(els.recordButton, { disabled: !recording && (!recordSource() || Boolean(state.recorder)), title: !recordSource() ? 'Compartilhe ou assista antes de gravar' : recording ? 'Parar gravação' : 'Gravar', text: recording ? 'Parar gravação' : 'Gravar', label: recording ? 'Parar gravação' : 'Gravar', icon: recording ? 'i-stop' : 'i-record' });
     els.recordButton.classList.toggle('active', Boolean(recording));
     setButton(els.downloadButton, { disabled: !state.recordings.length });
     const peerHasAudio = Boolean(state.peer?.audio);
@@ -221,8 +225,10 @@
     els.stageEmpty.hidden = !(mode === 'empty' || waiting);
     let title = 'Transmita sua tela'; let subtitle = 'Compartilhe tela, janela ou aba com áudio. Quem entrar na sala assiste ao vivo.';
     let spinner = false; let steps = false; let retry = false;
-    const failed = state.roomId && state.peer && conn === 'failed';
-    if (failed) {
+    const failed = state.signalFailed || (state.roomId && state.peer && conn === 'failed');
+    if (state.signalFailed) {
+      title = 'Conexão com a sala perdida'; subtitle = 'Verifique a internet e tente novamente.'; retry = true;
+    } else if (failed) {
       title = 'Não foi possível conectar'; subtitle = 'A sua rede ou a da outra pessoa bloqueou a conexão direta. Troque de rede (por exemplo Wi-Fi e 4G) ou peça para configurar um servidor TURN.'; retry = true;
     } else if (mode === 'local') { title = 'Iniciando a prévia…'; subtitle = ''; spinner = true; }
     else if (mode === 'remote') { title = 'Conectando à transmissão…'; subtitle = `O vídeo de ${state.peer ? state.peer.name : 'quem está transmitindo'} aparece em instantes.`; spinner = true; }
@@ -240,26 +246,31 @@
     els.stageModeLabel.hidden = !showBadges;
     els.stageModeLabel.textContent = mode === 'local' && !state.peer ? 'PRÉVIA' : 'TRANSMISSÃO AO VIVO';
     els.qualityGroup.hidden = !showBadges;
-    const { width, height, fps } = state.stats;
-    els.qualityBadge.textContent = width ? `${width} × ${height}` : '—'; els.fpsBadge.textContent = fps ? `${fps} FPS` : '—';
+    renderBadges();
     els.tapToPlay.hidden = !state.needsGesture;
+  }
+
+  function renderBadges() {
+    const { width, height, fps } = state.stats;
+    els.qualityBadge.textContent = width ? `${width} × ${height}` : '—'; els.fpsBadge.textContent = Number.isFinite(fps) ? `${fps} FPS` : '—';
   }
 
   function renderStats() {
     const { width, height, fps } = state.stats;
     const active = state.mode !== 'empty' && state.stageHasFrames;
-    els.resolutionMetric.textContent = active && width ? `${width} × ${height}` : '—';
+    els.resolutionMetric.textContent = active && width && height ? `${width} × ${height}` : active ? 'Indisponível' : '—';
     els.resolutionSub.textContent = active ? (state.mode === 'local' ? 'Resolução capturada' : 'Resolução recebida') : 'Sem transmissão';
-    els.fpsMetric.textContent = active && fps ? `${fps} FPS` : '—';
-    els.fpsSub.textContent = active ? (state.mode === 'local' ? 'Taxa capturada' : 'Taxa recebida') : 'Sem transmissão';
+    els.fpsMetric.textContent = active && Number.isFinite(fps) ? `${fps} FPS` : active ? 'Indisponível' : '—';
+    els.fpsSub.textContent = active ? (state.mode === 'local' ? 'Prévia exibida' : 'Vídeo exibido') : 'Sem transmissão';
     if (state.out && state.audio) {
       const system = state.audio.hasSystem && prefs.systemAudio; const mic = Boolean(state.micStream);
       els.audioMetric.textContent = system && mic ? 'Sistema + mic' : system ? 'Sistema' : mic ? 'Microfone' : 'Desligado';
       els.audioSub.textContent = system || mic ? 'Faixa mixada' : state.audio.hasSystem ? 'Áudio do sistema pausado' : 'O navegador não enviou áudio';
     } else if (state.mode === 'remote' && active) {
-      els.audioMetric.textContent = !state.peer?.audio ? 'Sem áudio' : video.muted ? 'Mudo' : 'Ligado';
-      els.audioSub.textContent = !state.peer?.audio ? 'A transmissão não traz áudio' : video.muted ? 'Use “Ativar som”' : 'Recebendo áudio';
-    } else { els.audioMetric.textContent = 'Desligado'; els.audioSub.textContent = 'Nenhuma fonte'; }
+      const live = video.srcObject?.getAudioTracks().some(t => t.readyState === 'live' && !t.muted);
+      els.audioMetric.textContent = !state.peer?.audio ? 'Sem áudio' : !live ? 'Aguardando' : video.muted || !video.volume ? 'Mudo' : 'Ligado';
+      els.audioSub.textContent = !state.peer?.audio ? 'A transmissão não traz áudio' : !live ? 'Aguardando faixa' : video.muted ? 'Use “Ativar som”' : !video.volume ? 'Volume zerado' : 'Faixa recebida';
+    } else { els.audioMetric.textContent = 'Em espera'; els.audioSub.textContent = 'Aguardando captura'; }
     const recording = state.recorder && state.recorder.state === 'recording';
     if (recording) { els.recordingMetric.textContent = formatTime((Date.now() - state.recStart) / 1000); els.recordingSub.textContent = 'Gravando'; }
     else if (state.recordings.length) { els.recordingMetric.textContent = formatBytes(state.recordings[0].blob.size); els.recordingSub.textContent = 'Pronta para baixar'; }
@@ -288,7 +299,7 @@
       state.remoteFrames = has;
       if (has) { logActivity('Você está assistindo à transmissão', 'ok'); maybeAutoUnmute(); }
     }
-    if (has) { state.needsGesture = false; state.lastFrameCount = 0; state.lastFrameAt = 0; }
+    if (has) { state.needsGesture = false; state.frameSample = null; }
     render();
     if (has) pollStats();
   }
@@ -299,7 +310,7 @@
     if (!promise) return;
     promise.then(() => { if (attempt === state.playAttempt && state.needsGesture) { state.needsGesture = false; render(); } }).catch(error => {
       if (attempt !== state.playAttempt || !video.srcObject) return;
-      if (error.name === 'AbortError') { setTimeout(() => { if (video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 200); return; } // um novo carregamento interrompeu: tenta de novo, sem alarme
+      if (error.name === 'AbortError' && !video.paused) return; // um novo carregamento interrompeu: tenta de novo, sem alarme
       if (error.name === 'NotAllowedError') {
         if (!video.muted) { video.muted = true; state.soundOn = false; playVideo(); return; } // sem som o navegador sempre deixa tocar
         state.needsGesture = true; render(); return;
@@ -310,7 +321,9 @@
   }
 
   function setStageStream(stream, mode) {
+    if (video.srcObject !== stream) { state.frameSample = null; state.stats = {width:0,height:0,fps:null}; }
     state.mode = mode;
+    if (!state.statsTimer) state.statsTimer = setInterval(pollStats, 1000);
     if (video.srcObject !== stream) { video.srcObject = stream; state.stageHasFrames = false; if (mode === 'remote') state.remoteFrames = false; }
     video.muted = mode === 'local' || !state.soundOn;
     const saved = Number(readStorage(VOLUME_KEY)); video.volume = Number.isFinite(saved) && readStorage(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, saved)) : 1;
@@ -318,6 +331,7 @@
     playVideo(); render();
   }
   function clearStage() {
+    clearInterval(state.statsTimer); state.statsTimer = null; state.frameSample = null;
     state.mode = 'empty'; state.stageHasFrames = false; state.remoteFrames = false; state.needsGesture = false; state.playAttempt += 1; state.stats = { width: 0, height: 0, fps: 0 };
     try { video.pause(); } catch { /* sem vídeo carregado */ }
     video.srcObject = null; render();
@@ -348,7 +362,11 @@
   }
 
   video.addEventListener('loadedmetadata', syncFrames); video.addEventListener('loadeddata', syncFrames);
-  video.addEventListener('playing', syncFrames); video.addEventListener('pause', syncFrames); video.addEventListener('resize', syncFrames);
+  video.addEventListener('playing', syncFrames); video.addEventListener('pause', syncFrames);
+  video.addEventListener('resize', () => {
+    syncFrames();
+    if (state.rtc && state.out && video.srcObject === state.out) applySenderParams(state.rtc);
+  });
   video.addEventListener('emptied', syncFrames);
   video.addEventListener('volumechange', () => { if (state.mode === 'remote') { writeStorage(VOLUME_KEY, String(video.volume)); els.volumeRange.value = String(video.volume); } renderControls(); renderStats(); });
   els.volumeRange.addEventListener('input', event => { video.volume = Number(event.target.value); if (video.muted && video.volume > 0) enableSound(true); revealControls(); });
@@ -420,30 +438,59 @@
     const ctx = new Context(); const dest = ctx.createMediaStreamDestination();
     const systemGain = ctx.createGain(); systemGain.gain.value = prefs.systemAudio ? 1 : 0; systemGain.connect(dest);
     const micGain = ctx.createGain(); micGain.gain.value = 0; micGain.connect(dest); // nunca vai para os alto-falantes locais: sem eco
-    const audioTracks = display.getAudioTracks();
+    const audioTracks = display.getAudioTracks().filter(t => t.readyState === 'live');
+    const audio = { ctx, dest, systemGain, micGain, micSource: null, hasSystem: audioTracks.some(t => !t.muted) };
+    state.audio = audio;
+    const changed = () => {
+      if (audio !== state.audio) return;
+      audio.hasSystem = audioTracks.some(t => t.readyState === 'live' && !t.muted);
+      balanceMixer(); render();
+    };
+    for (const t of audioTracks) for (const event of ['ended','mute','unmute']) t.addEventListener(event,changed);
     if (audioTracks.length) ctx.createMediaStreamSource(new MediaStream(audioTracks)).connect(systemGain);
     try { await ctx.resume(); } catch { showToast('O navegador não ativou o mixer de áudio. O som pode não ser enviado.', 'error'); }
-    state.audio = { ctx, dest, systemGain, micGain, micSource: null, hasSystem: audioTracks.length > 0 };
+    if (state.audio === audio) balanceMixer();
   }
-  function closeMixer() { const audio = state.audio; state.audio = null; if (audio) audio.ctx.close().catch(() => {}); }
+  function balanceMixer() {
+    const audio = state.audio;
+    if (!audio) return;
+    const system = audio.hasSystem && prefs.systemAudio;
+    const gain = system && state.micStream ? 0.5 : 1;
+    audio.systemGain.gain.value = system ? gain : 0;
+    audio.micGain.gain.value = state.micStream ? gain : 0;
+  }
+
+  function closeMixer() {
+    const audio = state.audio; state.audio = null;
+    if (!audio) return;
+    audio.dest.stream.getTracks().forEach(track => track.stop());
+    if (audio.ctx.state !== 'closed') audio.ctx.close().catch(() => showToast('Falha ao fechar o áudio.', 'error'));
+  }
 
   async function enableMic() {
     if (state.micStream) return true;
+    if (state.micPending || !state.audio) return false;
     if (!navigator.mediaDevices?.getUserMedia) { showToast('Este navegador não permite usar o microfone.', 'error'); return false; }
+    const id = ++state.micId;
+    state.micPending = true; renderControls();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      if (id !== state.micId || !state.audio) { stream.getTracks().forEach(t => t.stop()); return false; }
       state.micStream = stream;
-      if (state.audio) { const source = state.audio.ctx.createMediaStreamSource(stream); source.connect(state.audio.micGain); state.audio.micGain.gain.value = 1; state.audio.micSource = source; }
+      if (state.audio) { const source = state.audio.ctx.createMediaStreamSource(stream); source.connect(state.audio.micGain); state.audio.micGain.gain.value = 1; state.audio.micSource = source; balanceMixer(); }
       stream.getAudioTracks()[0]?.addEventListener('ended', () => { if (state.micStream === stream) { disableMic(); showToast('O microfone foi desconectado.', 'error'); render(); } });
       return true;
     } catch (error) {
+      if (id !== state.micId) return false;
+      disableMic();
       const message = error.name === 'NotFoundError' ? 'Nenhum microfone foi encontrado.' : 'Permissão do microfone não concedida.';
       showToast(message, 'error'); logActivity(message, 'error'); return false;
-    }
+    } finally { if (id === state.micId) { state.micPending = false; renderControls(); } }
   }
   function disableMic() {
+    state.micId++; state.micPending = false;
     state.micStream?.getTracks().forEach(track => track.stop()); state.micStream = null;
-    if (state.audio) { try { state.audio.micSource?.disconnect(); } catch { /* já desconectado */ } state.audio.micSource = null; state.audio.micGain.gain.value = 0; }
+    if (state.audio) { try { state.audio.micSource?.disconnect(); } catch { /* já desconectado */ } state.audio.micSource = null; balanceMixer(); }
   }
   async function toggleMic() {
     if (state.out) {
@@ -454,7 +501,7 @@
   function toggleSystemAudio(force) {
     prefs.systemAudio = typeof force === 'boolean' ? force : !prefs.systemAudio; savePrefs();
     if (state.audio) {
-      state.audio.systemGain.gain.value = prefs.systemAudio ? 1 : 0;
+      balanceMixer();
       if (prefs.systemAudio && !state.audio.hasSystem) showToast('Esta captura não trouxe áudio. Pare e compartilhe de novo marcando “compartilhar áudio” no seletor.', 'error');
     }
     render();
@@ -464,33 +511,39 @@
     if (!displayMediaApi()) { showToast(unsupportedMessage(), 'error'); return; }
     if (state.capturePending || state.out) return;
     if (state.peer?.state === 'sharing') { showToast(`${state.peer.name} já está transmitindo. Espere a transmissão terminar.`, 'error'); return; }
+    const id = ++state.captureId;
     state.capturePending = true; render();
     let display = null;
     try {
       display = await requestDisplay();
+      if (id !== state.captureId) { display.getTracks().forEach(t => t.stop()); return; }
+      state.display = display;
       const [videoTrack] = display.getVideoTracks();
       if (!videoTrack) throw new DOMException('Nenhuma fonte de vídeo foi selecionada.', 'NotFoundError');
       videoTrack.contentHint = prefs.fps >= 30 ? 'motion' : 'detail';
       videoTrack.addEventListener('ended', () => handleCaptureEnded(display), { once: true });
       await buildMixer(display);
+      if (id !== state.captureId) return;
       if (prefs.mic) await enableMic();
-      state.display = display;
+      if (id !== state.captureId) return;
+      if (videoTrack.readyState === 'ended') { handleCaptureEnded(display); return; }
       state.out = new MediaStream([videoTrack, state.audio.dest.stream.getAudioTracks()[0]]);
       refreshStageStats();
       if (state.rtc) attachOutgoing(state.rtc);
       showLocal();
       logActivity(`Captura iniciada em ${state.stats.width} × ${state.stats.height}`, 'ok');
-      if (!state.audio.hasSystem && prefs.systemAudio && !state.micStream) showToast('Vídeo iniciado, mas o navegador não enviou áudio. No seletor, marque “compartilhar áudio” (tela inteira no Windows ou aba). Janelas não enviam áudio.', 'error');
+      if (!state.audio.hasSystem && prefs.systemAudio) showToast('Vídeo iniciado, mas o navegador não enviou áudio. No seletor, marque “compartilhar áudio” (tela inteira no Windows ou aba). Tente uma aba com áudio.', 'error');
       else showToast('Transmissão iniciada.', 'success');
     } catch (error) {
-      display?.getTracks().forEach(track => track.stop()); closeMixer(); disableMic();
+      if (id !== state.captureId) return;
+      display?.getTracks().forEach(track => track.stop()); disableMic(); closeMixer();
       state.display = null; state.out = null;
       const message = error.name === 'NotAllowedError' || error.name === 'AbortError' ? 'Compartilhamento cancelado. Clique em Compartilhar tela e escolha uma fonte para continuar.'
         : error.name === 'NotFoundError' ? 'Nenhuma fonte de tela foi encontrada.'
         : error.name === 'NotReadableError' ? 'O sistema não deixou o navegador capturar essa fonte.'
         : `Não foi possível iniciar o compartilhamento: ${error.message || 'erro desconhecido'}`;
       logActivity(message, 'error'); showToast(message, 'error');
-    } finally { state.capturePending = false; render(); }
+    } finally { if (id === state.captureId) { state.capturePending = false; render(); } }
   }
 
   function handleCaptureEnded(display) {
@@ -499,7 +552,8 @@
   }
 
   function stopCapture({ notice = '', quiet = false } = {}) {
-    if (!state.display && !state.out) return;
+    if (!state.display && !state.out && !state.capturePending) return;
+    state.captureId++; state.capturePending = false;
     if (state.recorder?.state === 'recording' && state.recordingSource === 'local') stopRecording();
     detachOutgoing();
     state.display?.getTracks().forEach(track => track.stop());
@@ -515,7 +569,7 @@
   function refreshStageStats() {
     const track = state.out?.getVideoTracks()[0]; if (!track) return;
     const settings = track.getSettings ? track.getSettings() : {};
-    state.stats = { width: Math.round(settings.width || 0), height: Math.round(settings.height || 0), fps: Math.round(settings.frameRate || prefs.fps) };
+    state.stats = { width: Math.round(settings.width || 0), height: Math.round(settings.height || 0), fps: null };
   }
 
   async function applyLiveConstraints() { // qualidade e fps valem na hora, sem pedir nova captura
@@ -530,13 +584,27 @@
   function startRecording() {
     const source = recordSource();
     if (!source || !source.getVideoTracks().length) { showToast('Inicie ou assista a uma transmissão antes de gravar.', 'error'); return; }
+    const used = state.recordings.reduce((sum,item) => sum + item.blob.size,0);
+    if (state.recorder) return;
+    if (state.recordings.length >= MAX_RECORDINGS || used >= MAX_BYTES) {
+      showToast('Limite da sessão atingido. Baixe as gravações antes de recarregar.', 'error'); return;
+    }
     if (typeof MediaRecorder === 'undefined') { showToast('Este navegador não consegue gravar vídeo.', 'error'); return; }
     const mimeType = pickMime(prefs.format, type => MediaRecorder.isTypeSupported(type));
-    const chunks = []; let recorder;
+    if (!mimeType) { showToast('Não há formato WebM compatível neste navegador.', 'error'); return; }
+    if ((prefs.format.includes('vp9') && !mimeType.includes('vp9')) || (prefs.format.includes('vp8') && !mimeType.includes('vp8')))
+      showToast('Usando outro formato WebM compatível com este navegador.');
+    const chunks = []; let recorder; let bytes = used;
     try { recorder = new MediaRecorder(source, { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond: bitrateFor(prefs.quality), audioBitsPerSecond: 128000 }); recorder.start(1000); }
     catch (error) { showToast(`Não foi possível iniciar a gravação: ${error.message}`, 'error'); logActivity(`Falha na gravação: ${error.message}`, 'error'); return; }
-    recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
-    recorder.onerror = event => { showToast(`Erro na gravação: ${event.error?.message || 'desconhecido'}`, 'error'); };
+    recorder.ondataavailable = event => {
+      if (!event.data?.size) return;
+      chunks.push(event.data); bytes += event.data.size;
+      if (bytes >= MAX_BYTES && state.recorder === recorder && recorder.state === 'recording') {
+        stopRecording(); showToast('Limite de 256 MiB atingido. A gravação foi finalizada.');
+      }
+    };
+    recorder.onerror = event => { if (state.recorder === recorder) stopRecording(); showToast(`Erro na gravação: ${event.error?.message || 'desconhecido'}`, 'error'); };
     const startedAt = Date.now();
     recorder.onstop = () => finishRecording(recorder, chunks, startedAt);
     state.recorder = recorder; state.recStart = startedAt; state.recordingSource = state.out ? 'local' : 'remote';
@@ -544,24 +612,29 @@
   }
   function stopRecording() {
     const recorder = state.recorder; if (!recorder || recorder.state === 'inactive') return;
-    state.recorder = null; state.recordingSource = null;
-    try { recorder.stop(); } catch { finishRecording(recorder, [], state.recStart); }
+    try { recorder.stop(); } catch { showToast('O navegador não finalizou a gravação.', 'error'); state.recorder = null; state.recordingSource = null; }
     render();
   }
   function finishRecording(recorder, chunks, startedAt) {
-    const blob = new Blob(chunks, { type: recorder.mimeType || 'video/webm' });
+    if (state.recorder === recorder) { state.recorder = null; state.recordingSource = null; }
+    const type = chunks[0]?.type || recorder.mimeType || 'video/webm';
+    const blob = new Blob(chunks, { type });
     if (!blob.size) { showToast('A gravação ficou vazia e foi descartada.', 'error'); logActivity('Gravação vazia descartada', 'error'); render(); return; }
     const stamp = new Date(startedAt); const pad = n => String(n).padStart(2, '0');
-    const name = `zyz-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.webm`;
+    const name = `zyz-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}.${type.includes('mp4') ? 'mp4' : 'webm'}`;
     state.recordings.unshift({ blob, name, at: startedAt, seconds: (Date.now() - startedAt) / 1000 });
-    state.recordings.length = Math.min(state.recordings.length, MAX_RECORDINGS);
     logActivity(`Gravação finalizada · ${formatBytes(blob.size)}`, 'ok'); showToast('Gravação pronta. Clique em Baixar.', 'success'); render(); renderRecordingsList();
   }
   function downloadRecording(recording = state.recordings[0]) {
     if (!recording) { showToast('Ainda não existe uma gravação para baixar.', 'error'); return; }
-    const url = URL.createObjectURL(recording.blob); const anchor = document.createElement('a');
-    anchor.href = url; anchor.download = recording.name; document.body.append(anchor); anchor.click(); anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000); logActivity('Download iniciado', '');
+    const anchor = document.createElement('a');
+    try {
+      const url = URL.createObjectURL(recording.blob);
+      downloads.add(url);
+      setTimeout(() => { if (downloads.delete(url)) URL.revokeObjectURL(url); }, 30000);
+      anchor.href = url; anchor.download = recording.name; document.body.append(anchor); anchor.click();
+    } catch { showToast('Download indisponível. Verifique o espaço e tente de novo.', 'error'); }
+    finally { anchor.remove(); }
   }
   function renderRecordingsList() {
     els.recordingsList.replaceChildren();
@@ -584,10 +657,11 @@
 
   function sendSignal(message) {
     if (!state.roomId || !state.clientId) return;
-    const roomId = state.roomId; const clientId = state.clientId;
+    const roomId = state.roomId; const clientId = state.clientId; const generation = state.sigGen;
     state.sendChain = state.sendChain.then(async () => {
       if (message.pair && message.pair !== state.rtc?.pair) return; // mensagem de uma conexão que já acabou
       for (let attempt = 0; attempt < 4; attempt += 1) {
+        if (generation !== state.sigGen || (message.pair && message.pair !== state.rtc?.pair)) return;
         try {
           const response = await fetch('/signal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ roomId, clientId, message }) });
           if (response.status === 204) return;
@@ -599,39 +673,48 @@
           await sleep(300 * 2 ** attempt);
         }
       }
-    }).catch(() => {});
+    }).catch(() => { if (generation === state.sigGen) showToast('Falha ao enviar atualização da sala.', 'error'); });
   }
 
   function closeSignaling() {
-    state.sigGen += 1; clearTimeout(state.sigTimer); state.sigTimer = null;
+    state.sigGen += 1; state.sendChain = Promise.resolve(); clearTimeout(state.stableTimer); clearTimeout(state.sigTimer); state.sigTimer = null;
     if (state.es) { state.es.onopen = state.es.onmessage = state.es.onerror = null; state.es.close(); }
     state.es = null; state.signalOnline = false;
   }
 
   function connectSignaling() {
-    closeSignaling();
+    closeSignaling(); state.signalFailed = false;
     const gen = state.sigGen; const roomId = state.roomId;
     const url = new URL('/signal', location.origin);
     url.search = new URLSearchParams({ room: roomId, role: state.role || 'guest', clientId: state.clientId, name: state.name }).toString();
     const es = new EventSource(url); state.es = es;
-    es.onopen = () => { if (gen !== state.sigGen) return; state.signalOnline = true; state.sigRetries = 0; els.roomStatus.textContent = 'Conectado à sala'; render(); };
+    es.onopen = () => { if (gen !== state.sigGen) return; state.signalOnline = true; state.stableTimer = setTimeout(() => { if (gen === state.sigGen && state.signalOnline) state.sigRetries = 0; },30000); els.roomStatus.textContent = 'Conectado à sala'; render(); };
     es.onmessage = event => { if (gen !== state.sigGen) return; let message; try { message = JSON.parse(event.data); } catch { return; } handleServerEvent(message); };
     es.onerror = () => {
       if (gen !== state.sigGen) return;
       state.signalOnline = false; els.roomStatus.textContent = 'Reconectando à sala…'; render();
-      if (es.readyState === EventSource.CLOSED) scheduleSignalRetry(gen); // o navegador desistiu: nós tentamos de novo
+      es.close(); scheduleSignalRetry(gen);
     };
   }
   function scheduleSignalRetry(gen, forcedDelay) {
     if (gen !== state.sigGen || !state.roomId) return;
     clearTimeout(state.sigTimer);
+    if (state.sigRetries >= 6) {
+      state.creatingRoom = false;
+      closeSignaling(); state.signalFailed = true;
+      stopCapture({ quiet:true }); destroyPeer(); state.peer = null; clearStage();
+      els.roomStatus.textContent = 'Conexão perdida. Tente novamente.'; render(); return;
+    }
     const delay = forcedDelay ?? Math.min(1000 * 2 ** state.sigRetries, 15000); state.sigRetries += 1;
     if (state.sigRetries === 3) showToast('O servidor demora a responder. Se ele estiver acordando, aguarde alguns segundos.');
     state.sigTimer = setTimeout(() => { if (gen === state.sigGen && state.roomId) connectSignaling(); }, delay);
   }
-  function reconnectNow() { if (state.roomId && !state.signalOnline) { state.sigRetries = 0; connectSignaling(); } }
+  function reconnectNow() { if (state.roomId && !state.signalOnline && !state.signalFailed) connectSignaling(); }
   window.addEventListener('online', reconnectNow);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reconnectNow(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') {
+      reconnectNow(); state.frameSample = null;
+      if (video.srcObject && video.paused && !state.needsGesture) playVideo();
+    } });
 
   function handleServerEvent(message) {
     switch (message.type) {
@@ -645,12 +728,14 @@
     }
   }
   function onJoined(message) {
+    state.creatingRoom = false;
     destroyPeer(); state.peer = null; state.pairPending = null; state.earlySignals = []; state.lastPresenceKey = '';
     els.roomStatus.textContent = 'Conectado à sala';
     if (state.announcedRoom !== state.roomId) { state.announcedRoom = state.roomId; logActivity(state.role === 'host' ? `Sala ${state.roomId} criada` : `Você entrou na sala ${state.roomId}`, 'ok'); }
     refreshStage(); render();
   }
   function onServerError(message) {
+    state.creatingRoom = false;
     showToast(message.message || 'Erro na sala.', 'error'); logActivity(message.message || 'Erro na sala', 'error');
     els.roomStatus.textContent = message.message || 'Erro na sala';
     if (message.code === 'room-full') leaveRoom({ quiet: true });
@@ -672,7 +757,7 @@
     if (previous !== state.peer.state) {
       if (state.peer.state === 'sharing') {
         logActivity(`${state.peer.name} começou a transmitir`, 'ok');
-        if (state.out) { stopCapture({ notice: `${state.peer.name} começou a transmitir ao mesmo tempo. Sua transmissão foi encerrada.`, quiet: true }); }
+        if (state.out || state.capturePending) { stopCapture({ notice: `${state.peer.name} começou a transmitir ao mesmo tempo. Sua transmissão foi encerrada.`, quiet: true }); }
       }
       if (previous === 'sharing' && state.peer.state !== 'sharing') {
         logActivity(`${state.peer.name} parou de transmitir`, ''); if (state.recorder && state.recordingSource === 'remote') stopRecording();
@@ -737,7 +822,12 @@
   function schedule(ctx, ms, callback) {
     const timer = setTimeout(() => { ctx.timers.delete(timer); if (state.rtc === ctx && !ctx.closed) callback(); }, ms); ctx.timers.add(timer);
   }
-  function rtcError(ctx, error) { if (state.rtc !== ctx || ctx.closed) return; logActivity(`Erro de conexão: ${error.message}`, 'error'); }
+  function rtcError(ctx, error) {
+    if (state.rtc !== ctx || ctx.closed) return;
+    if (ctx.lastError === error.name && performance.now() - ctx.errorTime < 5000) return;
+    ctx.lastError = error.name; ctx.errorTime = performance.now();
+    showToast('Falha na conexão de mídia. Se persistir, entre novamente na sala.', 'error');
+  }
 
   function onRtcSignal(message) {
     const ctx = state.rtc;
@@ -773,7 +863,7 @@
 
   function onRemoteTrack(ctx, track) {
     if (!ctx.remoteStream.getTracks().includes(track)) ctx.remoteStream.addTrack(track);
-    if (track.kind === 'video' && !state.out && !state.viewingPaused) showRemote(ctx);
+    if (track.kind === 'video' && !state.out && !state.viewingPaused && state.peer?.state === 'sharing') showRemote(ctx);
   }
 
   function setConn(ctx, value) {
@@ -796,7 +886,7 @@
   function restartIce(ctx) {
     if (state.rtc !== ctx || ctx.closed) return;
     ctx.restarts += 1;
-    if (ctx.restarts > MAX_RESTARTS) { setConn(ctx, 'failed'); return; }
+    if (ctx.restarts > MAX_RESTARTS) { stopCapture({quiet:true}); clearStage(); setConn(ctx, 'failed'); return; }
     try { ctx.pc.restartIce(); } catch (error) { rtcError(ctx, error); }
     schedule(ctx, 7000, () => { if (ctx.conn !== 'connected') restartIce(ctx); });
   }
@@ -811,35 +901,47 @@
     }
     applySenderParams(ctx);
   }
-  function detachOutgoing() { const ctx = state.rtc; if (!ctx) return; Object.values(ctx.senders).forEach(sender => { if (sender) sender.replaceTrack(null).catch(() => {}); }); }
+  function detachOutgoing() {
+    const ctx = state.rtc;
+    if (!ctx) return;
+    Object.values(ctx.senders).forEach(sender => {
+      if (sender) sender.replaceTrack(null).catch(error => rtcError(ctx,error));
+    });
+  }
   async function applySenderParams(ctx) {
     const sender = ctx.senders.video; if (!sender || ctx.closed || !state.out) return;
     try {
       const parameters = sender.getParameters();
       if (!parameters.encodings || !parameters.encodings.length) parameters.encodings = [{}];
-      parameters.encodings[0].maxBitrate = bitrateFor(prefs.quality); parameters.encodings[0].maxFramerate = prefs.fps;
-      parameters.degradationPreference = 'balanced';
+      const encoding = parameters.encodings[0];
+      encoding.maxBitrate = bitrateFor(prefs.quality); encoding.maxFramerate = prefs.fps;
+      // Alguns capturadores mudam para um tamanho nativo maior depois de aceitar applyConstraints.
+      const limit = videoConstraints(prefs);
+      const size = video.srcObject === state.out && video.videoHeight
+        ? { width: video.videoWidth, height: video.videoHeight }
+        : state.out.getVideoTracks()[0]?.getSettings();
+      encoding.scaleResolutionDownBy = Math.max(1, (size?.width || 0) / limit.width.max, (size?.height || 0) / limit.height.max);
+      parameters.degradationPreference = prefs.fps >= 30 ? 'maintain-framerate' : 'maintain-resolution';
       await sender.setParameters(parameters);
-    } catch { /* antes da negociação o navegador ainda não aceita; tentamos de novo ao conectar */ }
+    } catch (error) {
+      if (state.rtc === ctx && !ctx.closed && state.out && ctx.conn === 'connected' &&
+          ctx.pc.signalingState === 'stable' && error.name !== 'InvalidStateError')
+        showToast('O navegador não aceitou o limite de envio. Confira a resolução no destino.', 'error');
+    }
   }
 
-  async function pollStats() {
-    const ctx = state.rtc;
-    if (state.mode === 'local') { refreshStageStats(); }
-    else if (state.mode === 'remote' && state.stageHasFrames) {
-      let fps = 0; let width = video.videoWidth; let height = video.videoHeight;
-      try {
-        const report = await ctx.pc.getStats();
-        report.forEach(stat => { if (stat.type === 'inbound-rtp' && stat.kind === 'video') { fps = Math.round(stat.framesPerSecond || 0); width = stat.frameWidth || width; height = stat.frameHeight || height; } });
-      } catch { /* sem estatísticas */ }
-      if (!fps && video.getVideoPlaybackQuality) {
-        const total = video.getVideoPlaybackQuality().totalVideoFrames; const now = performance.now();
-        if (state.lastFrameAt) fps = Math.round(((total - state.lastFrameCount) * 1000) / (now - state.lastFrameAt));
-        state.lastFrameCount = total; state.lastFrameAt = now;
-      }
-      state.stats = { width, height, fps };
-    }
-    renderStats(); renderStage();
+  function pollStats() {
+    const stream = video.srcObject;
+    if (!stream || !state.stageHasFrames) return;
+    const quality = video.getVideoPlaybackQuality?.();
+    const current = {
+      id: stream.getVideoTracks()[0]?.id,
+      time: performance.now(),
+      frames: quality ? quality.totalVideoFrames - quality.droppedVideoFrames : null
+    };
+    state.stats = { width: video.videoWidth, height: video.videoHeight, fps: lib.frameRate(state.frameSample, current) };
+    state.frameSample = current;
+    renderStats(); renderBadges();
   }
 
   // ---------- salas ----------
@@ -847,13 +949,14 @@
     const roomId = cleanRoom(rawCode);
     if (!isValidRoom(roomId)) { showToast('Digite um código de sala válido (de 4 a 12 letras ou números).', 'error'); return false; }
     if (state.roomId === roomId && state.es) return true;
-    if (state.roomId) leaveRoom({ quiet: true, keepCapture: true });
+    if (state.roomId) leaveRoom({ quiet: true });
     state.roomId = roomId; state.role = role; state.peer = null; state.announcedRoom = null; state.sigRetries = 0;
     setRoomUrl(roomId); els.roomStatus.textContent = 'Conectando à sala…'; connectSignaling(); render(); return true;
   }
-  function createRoom() {
-    if (state.creatingRoom) return; state.creatingRoom = true; setTimeout(() => { state.creatingRoom = false; }, 600); // um clique, uma sala
-    enterRoom(generateRoomCode(), 'host'); showToast('Sala criada. Copie o link e envie para a outra pessoa.');
+  function createRoom(event) {
+    if (state.creatingRoom || (state.roomId && event?.detail > 1)) return;
+    state.creatingRoom = enterRoom(generateRoomCode(), 'host');
+    if (state.creatingRoom) showToast('Criando sala…');
   }
   function fixedRoomCode() {
     const code = cleanRoom(readStorage(FIXED_ROOM_KEY) || '');
@@ -868,12 +971,13 @@
     enterRoom(code, 'host');
     showToast('Sala fixa pronta. O código e o link não mudam neste navegador.', 'success');
   }
-  function leaveRoom({ quiet = false, keepCapture = false } = {}) {
+  function leaveRoom({ quiet = false } = {}) {
     if (!state.roomId) return;
     const leaving = state.roomId;
-    if (!keepCapture) stopCapture({ quiet: true });
+    state.creatingRoom = false;
+    stopCapture({ quiet: true });
     closeSignaling(); destroyPeer();
-    state.roomId = null; state.role = null; state.peer = null; state.pairPending = null; state.earlySignals = []; state.viewingPaused = false; state.announcedRoom = null; state.lastPresenceKey = '';
+    state.signalFailed = false; state.roomId = null; state.role = null; state.peer = null; state.pairPending = null; state.earlySignals = []; state.viewingPaused = false; state.announcedRoom = null; state.lastPresenceKey = '';
     clearRoomUrl(); els.roomStatus.textContent = 'Nenhuma sala conectada';
     if (!state.out) clearStage(); else showLocal();
     if (!quiet) logActivity(`Você saiu da sala ${leaving}`, '');
@@ -912,7 +1016,7 @@
 
   // ---------- eventos ----------
   els.nameForm.addEventListener('submit', event => { event.preventDefault(); if (saveName(els.displayNameInput.value)) { unlockApp(); initRoomFromUrl(); } });
-  els.shareButton.addEventListener('click', () => (state.out ? stopCapture({ notice: 'Transmissão encerrada.' }) : startCapture()));
+  els.shareButton.addEventListener('click', () => (state.out || state.capturePending ? stopCapture({ notice: 'Transmissão encerrada.' }) : startCapture()));
   els.recordButton.addEventListener('click', () => (state.recorder?.state === 'recording' ? stopRecording() : startRecording()));
   els.downloadButton.addEventListener('click', () => downloadRecording());
   els.micButton.addEventListener('click', toggleMic);
@@ -959,9 +1063,15 @@
   els.formatSelect.addEventListener('change', () => { prefs.format = els.formatSelect.value; savePrefs(); });
   window.addEventListener('hashchange', () => { const code = roomFromHash(); if (code && code !== state.roomId && els.nameGate.hidden) enterRoom(code, 'guest'); });
   window.addEventListener('beforeunload', event => {
-    state.display?.getTracks().forEach(track => track.stop()); state.micStream?.getTracks().forEach(track => track.stop()); state.es?.close();
     if (state.recorder?.state === 'recording') { event.preventDefault(); event.returnValue = ''; }
   });
+
+  window.addEventListener('pagehide', () => {
+    stopCapture({ quiet:true }); closeSignaling(); destroyPeer(); clearStage();
+    for (const url of downloads) URL.revokeObjectURL(url);
+    downloads.clear();
+  });
+  window.addEventListener('pageshow', event => { if (event.persisted) reconnectNow(); });
 
   // ---------- início ----------
   function roomFromHash() { const value = new URLSearchParams(location.hash.replace(/^#/, '')).get('room'); return value ? cleanRoom(value) : ''; }
@@ -972,7 +1082,6 @@
     [...els.formatSelect.options].forEach(option => { option.hidden = formats.length > 0 && !formats.includes(option.value); option.disabled = option.hidden; });
     if (!formats.includes(prefs.format) && formats.length) prefs.format = formats[0];
     els.stage.volume = 1; loadRtcConfig();
-    setInterval(() => { pollStats(); if (state.mode !== 'empty' && video.srcObject && video.paused && !state.needsGesture) playVideo(); }, 1000);
     renderRecordingsList(); render();
     const saved = readStorage(NAME_KEY);
     if (saved && lib.cleanName(saved, '')) { applyName(lib.cleanName(saved)); unlockApp(); initRoomFromUrl(); }

@@ -12,7 +12,7 @@ let chromium;
 try { ({ chromium } = require('playwright-core')); } catch { /* sem playwright-core: os testes são pulados */ }
 
 const root = path.resolve(__dirname, '..');
-const port = 45680;
+const port = process.env.ZYZ_CHANNEL === 'msedge' ? 45681 : 45680;
 const baseUrl = `http://127.0.0.1:${port}`;
 const skip = chromium ? false : 'playwright-core não instalado (npm i --no-save playwright-core)';
 let serverProcess; let browser;
@@ -42,7 +42,10 @@ async function newUser(name, { link = baseUrl, viewport = { width: 1440, height:
   const page = await context.newPage();
   page.problems = [];
   page.on('pageerror', error => page.problems.push(`pageerror: ${error.message}`));
-  page.on('console', message => { if (message.type() === 'error' && !/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(message.text())) page.problems.push(`console: ${message.text()}`); });
+  page.on('console', message => {
+    if (['warning','error'].includes(message.type()) && !/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|Failed to load resource/.test(message.text()))
+      page.problems.push(`console: ${message.text()}`);
+  });
   if (delayDescriptions) await page.route('**/signal', async route => { if (route.request().method() === 'POST' && (route.request().postData() || '').includes('"description"')) await wait(delayDescriptions); await route.continue(); });
   await page.goto(link);
   await page.fill('#displayNameInput', name); await page.press('#displayNameInput', 'Enter');
@@ -58,15 +61,15 @@ const dockClick = async (page, selector) => { await page.mouse.move(420, 260); a
 const waitFrames = (page, timeout = 20000) => page.waitForFunction(() => { const v = document.querySelector('#stage'); return v.srcObject && v.readyState >= 2 && v.videoWidth > 0 && !v.paused && v.currentTime > 0.5; }, null, { timeout });
 const text = (page, selector) => page.locator(selector).first().textContent();
 async function connectedPair({ aOptions, bOptions } = {}) {
-  const a = await newUser('Ruan', aOptions); const link = await createRoom(a); const b = await newUser('diaz', { ...bOptions, link });
-  await a.waitForFunction(() => document.querySelector('#peerName').textContent === 'diaz');
-  await b.waitForFunction(() => document.querySelector('#peerName').textContent === 'Ruan');
+  const a = await newUser('Origem', aOptions); const link = await createRoom(a); const b = await newUser('destino', { ...bOptions, link });
+  await a.waitForFunction(() => document.querySelector('#peerName').textContent === 'destino');
+  await b.waitForFunction(() => document.querySelector('#peerName').textContent === 'Origem');
   return { a, b, link };
 }
 test.afterEach(async () => { for (const context of browser?.contexts() || []) { for (const page of context.pages()) consoleProblems.push(...(page.problems || [])); await context.close(); } });
 
 test('identidade: o produto se chama exatamente "zyz"', { skip }, async () => {
-  const page = await newUser('Ruan');
+  const page = await newUser('Origem');
   assert.equal(await page.title(), 'zyz');
   const meta = await page.evaluate(() => [...document.querySelectorAll('meta[name="application-name"],meta[name="description"],meta[property^="og:"]')].map(tag => tag.content));
   assert.ok(meta.length >= 4 && meta.every(value => value === 'zyz'), `metadados: ${meta}`);
@@ -101,9 +104,9 @@ test('bug da tela preta: mensagens de sinalização fora de ordem não impedem a
 });
 
 test('quem entra depois da transmissão começar também recebe a imagem', { skip, timeout: 60000 }, async () => {
-  const a = await newUser('Ruan'); const link = await createRoom(a);
+  const a = await newUser('Origem'); const link = await createRoom(a);
   await a.click('#shareButton'); await waitFrames(a);
-  const b = await newUser('diaz', { link });
+  const b = await newUser('destino', { link });
   await waitFrames(b);
   assert.equal(await text(b, '#peerState'), 'Transmitindo');
 });
@@ -156,8 +159,8 @@ test('queda real da conexão com o servidor: reconecta sozinho e a imagem volta'
   });
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve));
   const proxyUrl = `http://127.0.0.1:${proxy.address().port}`;
-  const a = await newUser('Ruan'); const link = await createRoom(a);
-  const b = await newUser('diaz', { link: `${proxyUrl}/#room=${link.split('room=')[1]}` });
+  const a = await newUser('Origem'); const link = await createRoom(a);
+  const b = await newUser('destino', { link: `${proxyUrl}/#room=${link.split('room=')[1]}` });
   await a.click('#shareButton'); await waitFrames(b);
   accepting = false; sockets.forEach(socket => socket.destroy()); // derruba a sinalização de quem assiste
   await b.waitForFunction(() => /Reconectando/.test(document.querySelector('#livePillText').textContent), null, { timeout: 20000 });
@@ -191,16 +194,16 @@ test('nome: pedido uma vez, salvo no navegador, trocado nas configurações e vi
   const { a, b } = await connectedPair();
   await b.reload(); await b.waitForSelector('#appShell[data-locked="false"]');
   assert.equal(await b.locator('#nameGate').isHidden(), true, 'não pergunta o nome de novo');
-  assert.equal(await text(b, '#currentUserName'), 'diaz');
-  await b.waitForFunction(() => document.querySelector('#peerName').textContent === 'Ruan');
-  await b.click('#editNameButton'); await b.fill('#settingsNameInput', 'Diaz Novo'); await b.click('#settingsForm button[type=submit]');
-  await a.waitForFunction(() => document.querySelector('#peerName').textContent === 'Diaz Novo');
+  assert.equal(await text(b, '#currentUserName'), 'destino');
+  await b.waitForFunction(() => document.querySelector('#peerName').textContent === 'Origem');
+  await b.click('#editNameButton'); await b.fill('#settingsNameInput', 'Participante Novo'); await b.click('#settingsForm button[type=submit]');
+  await a.waitForFunction(() => document.querySelector('#peerName').textContent === 'Participante Novo');
   assert.equal(await text(a, '#selfState') !== '', true);
-  assert.equal(await text(a, '#memberSelfName'), 'Ruan', 'cada navegador mantém o próprio nome');
+  assert.equal(await text(a, '#memberSelfName'), 'Origem', 'cada navegador mantém o próprio nome');
 });
 
 test('criar sala várias vezes seguidas mantém uma sala e não exibe atividade', { skip, timeout: 60000 }, async () => {
-  const a = await newUser('Ruan');
+  const a = await newUser('Origem');
   for (let i = 0; i < 5; i += 1) await a.click('#createRoomButton');
   await a.waitForFunction(() => document.querySelector('#roomStatus').textContent === 'Conectado à sala');
   assert.equal(await a.locator('#activityList').count(), 0);
@@ -210,7 +213,7 @@ test('criar sala várias vezes seguidas mantém uma sala e não exibe atividade'
 });
 
 test('sala fixa mantém o mesmo código depois de recarregar', { skip, timeout: 60000 }, async () => {
-  const a = await newUser('Ruan');
+  const a = await newUser('Origem');
   await a.click('#fixedRoomButton');
   await a.waitForFunction(() => document.querySelector('#roomStatus').textContent === 'Conectado à sala');
   const first = await a.evaluate(() => document.querySelector('#roomLabel').textContent);
@@ -236,6 +239,17 @@ test('gravar e baixar: gera um .webm com conteúdo', { skip, timeout: 60000 }, a
   const [download] = await Promise.all([a.waitForEvent('download'), a.click('#downloadButton')]);
   assert.match(download.suggestedFilename(), /^zyz-\d{8}-\d{6}\.webm$/);
   const file = await download.path(); assert.ok(require('node:fs').statSync(file).size > 2000);
+  await a.route('**/playback.webm', route => route.fulfill({ path:file, contentType:'video/webm' }));
+  const playback = await a.evaluate(async () => {
+    const player = document.createElement('video');
+    player.muted = true;
+    player.src = '/playback.webm';
+    await player.play();
+    await new Promise((resolve,reject) => { player.onended = resolve; player.onerror = reject; });
+    return {duration:player.currentTime, audio:player.webkitAudioDecodedByteCount, width:player.videoWidth};
+  });
+  assert.ok(playback.duration > 1 && playback.audio > 0 && playback.width > 0,JSON.stringify(playback));
+  await waitFrames(b);
   // quem assiste também consegue gravar o que está vendo
   await dockClick(b, '#recordButton'); await wait(1500); await dockClick(b, '#recordButton');
   await b.waitForFunction(() => !document.querySelector('#downloadButton').disabled);
@@ -264,9 +278,9 @@ test('tela cheia real para quem assiste', { skip, timeout: 60000 }, async () => 
 });
 
 test('celular: assiste com layout responsivo, palco 16:9 no topo e alvos de toque de 44px', { skip, timeout: 90000 }, async () => {
-  const a = await newUser('Ruan'); const link = await createRoom(a);
+  const a = await newUser('Origem'); const link = await createRoom(a);
   const m = await newUser('Celular', { link, viewport: { width: 390, height: 844 }, mobile: true });
-  await m.waitForFunction(() => document.querySelector('#peerName').textContent === 'Ruan');
+  await m.waitForFunction(() => document.querySelector('#peerName').textContent === 'Origem');
   assert.equal(await m.locator('#shareButton').isHidden(), false, 'o botão deve explicar o suporte do navegador móvel'); assert.equal(await m.locator('#micButton').isHidden(), true);
   assert.match(await text(m, '#emptySubtitle'), /só assiste|assistir/i);
   await m.click('#shareButton');
@@ -315,7 +329,7 @@ test('microfone e áudio do sistema alternam durante a transmissão sem derrubá
 });
 
 test('qualidade e fps mudam as restrições reais da captura', { skip, timeout: 60000 }, async () => {
-  const a = await newUser('Ruan');
+  const a = await newUser('Origem');
   await a.click('#qualityOptions button[data-quality="720"]'); await a.click('#fpsOptions button[data-fps="30"]');
   await a.click('#shareButton'); await waitFrames(a);
   const settings = await a.evaluate(() => { const s = window.__displays[0].getVideoTracks()[0].getSettings(); return { w: s.width, h: s.height, fps: Math.round(s.frameRate) }; });
@@ -326,13 +340,161 @@ test('qualidade e fps mudam as restrições reais da captura', { skip, timeout: 
 });
 
 test('captura cancelada ou negada mostra aviso em português e destrava a interface', { skip, timeout: 60000 }, async () => {
-  const a = await newUser('Ruan');
+  const a = await newUser('Origem');
   await a.evaluate(() => { navigator.mediaDevices.getDisplayMedia = async () => { throw new DOMException('negado', 'NotAllowedError'); }; });
   await a.click('#shareButton');
   await a.waitForSelector('.toast.error');
   assert.match(await text(a, '#toastRegion'), /cancelado/i);
   assert.equal(await a.locator('#shareButton').isEnabled(), true);
   assert.match(await text(a, '#shareButton'), /Compartilhar tela/);
+});
+
+test('permissão tardia após cancelar não abre captura nem entra na próxima sala', {skip}, async () => {
+  const p = await newUser('Fonte');
+  await createRoom(p);
+  await p.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    window.late = canvas.captureStream(10);
+    navigator.mediaDevices.getDisplayMedia = () => new Promise(resolve => { window.grant = () => resolve(window.late); });
+  });
+  await p.click('#shareButton');
+  await p.click('#shareButton');
+  await p.click('#leaveRoomButton');
+  await p.evaluate(() => window.grant());
+  await p.waitForFunction(() => window.late.getTracks().every(t => t.readyState === 'ended'));
+  assert.equal(await p.evaluate(() => document.querySelector('#stage').srcObject), null);
+});
+
+test('nove combinações aplicadas ao vivo mantêm o palco e o teto de captura', {skip,timeout:90000}, async () => {
+  const {a,b} = await connectedPair();
+  await a.click('#shareButton'); await waitFrames(b);
+  await b.evaluate(() => { window.player = document.querySelector('#stage'); });
+  for (const q of [480,720,1080]) for (const fps of [15,30,60]) {
+    await a.click('#qualityOptions [data-quality="'+q+'"]');
+    await a.click('#fpsOptions [data-fps="'+fps+'"]');
+    await a.waitForFunction(([q,fps]) => {
+      const t=window.__displays[0].getVideoTracks()[0], c=t.getConstraints(), s=t.getSettings();
+      return c.height?.max===q && c.frameRate?.max===fps && s.height<=q && s.frameRate<=fps;
+    },[q,fps]);
+    // Aguarde quadros novos no receptor. O capturador pode voltar ao tamanho nativo após aceitar o limite.
+    await b.evaluate(q => new Promise(resolve => {
+      let consecutive = 0;
+      function check(time,frame) {
+        consecutive = frame.height <= q ? consecutive + 1 : 0;
+        if (consecutive >= 12) resolve();
+        else window.player.requestVideoFrameCallback(check);
+      }
+      window.player.requestVideoFrameCallback(check);
+    }),q);
+    assert.equal(await b.evaluate(() => window.player===document.querySelector('#stage') && !window.player.paused), true);
+  }
+});
+
+test('10 ciclos encerram todas as faixas, limpam o receptor e permitem inverter o envio', {skip,timeout:150000}, async () => {
+  const {a,b}=await connectedPair();
+  await a.evaluate(() => {
+    window.mixers=[];
+    window.AudioContext=class extends AudioContext { constructor(...args){ super(...args); window.mixers.push(this); } };
+  });
+  for (let i=0;i<10;i++) {
+    await dockClick(a,'#shareButton'); await waitFrames(b);
+    await a.waitForFunction(()=>document.querySelector('#stage').currentTime>2);
+    await dockClick(a,'#shareButton');
+    await b.waitForFunction(()=>!document.querySelector('#stage').srcObject);
+    assert.equal(await a.evaluate(()=>window.__displays.every(s=>s.getTracks().every(t=>t.readyState==='ended')) &&
+      window.mixers.every(m=>m.state==='closed')),true);
+    assert.equal(await text(b,'#resolutionMetric'),'—');
+  }
+  await dockClick(b,'#shareButton'); await waitFrames(a);
+  assert.equal(await a.getAttribute('#stageShell','data-mode'),'remote');
+  await dockClick(b,'#shareButton');
+  await a.waitForFunction(()=>!document.querySelector('#stage').srcObject);
+});
+
+test('controle de microfone antes da captura e ausência de áudio de sistema', {skip}, async () => {
+  const p=await newUser('Teste');
+  await p.click('#micButton');
+  assert.equal(await p.isChecked('#microphoneToggle'),true);
+  assert.equal(await p.getAttribute('#micButton','aria-pressed'),'true');
+  await p.click('#micButton');
+  await p.evaluate(()=>{
+    const get=navigator.mediaDevices.getDisplayMedia;
+    navigator.mediaDevices.getDisplayMedia=options=>get({...options,audio:false});
+    navigator.mediaDevices.getUserMedia=()=>{throw new Error('microfone não solicitado');};
+  });
+  await p.click('#shareButton'); await waitFrames(p);
+  assert.equal(await text(p,'#audioMetric'),'Desligado');
+  assert.match(await text(p,'#toastRegion'),/não enviou áudio/);
+});
+
+test('convite copiado, entrada por código e encerramento ao mudar de sala', {skip}, async () => {
+  const a=await newUser('Primeiro'), b=await newUser('Segundo');
+  await a.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await a.click('#inviteFriendButton');
+  await a.waitForFunction(()=>document.querySelector('#roomStatus').textContent==='Conectado à sala');
+  await a.click('#copyInviteButton');
+  const link=await a.inputValue('#inviteLink');
+  await a.waitForFunction(async link=>await navigator.clipboard.readText()===link,link);
+  await b.fill('#roomInput',link.split('room=')[1]); await b.click('#joinRoomButton');
+  await a.waitForFunction(()=>document.querySelector('#peerName').textContent==='Segundo');
+  await a.click('#shareButton'); await waitFrames(b);
+  await a.click('#fixedRoomButton');
+  await b.waitForFunction(()=>!document.querySelector('#stage').srcObject);
+  assert.equal(await a.evaluate(()=>window.__displays[0].getTracks().every(t=>t.readyState==='ended')),true);
+});
+
+test('vinte ciclos de criar, entrar e sair sem duplicar membros', {skip,timeout:120000}, async () => {
+  const a=await newUser('Sala'), b=await newUser('Convidado');
+  for (let i=0;i<20;i++) {
+    const url=await createRoom(a);
+    await b.fill('#roomInput',url.split('room=')[1]);
+    await b.click('#joinRoomButton');
+    await a.waitForFunction(()=>document.querySelector('#peerName').textContent==='Convidado');
+    assert.match(await text(a,'#membersTitle'),/2/);
+    await b.click('#leaveRoomButton');
+    await a.waitForFunction(()=>document.querySelector('#peerName').textContent==='Aguardando alguém');
+    await a.click('#leaveRoomButton');
+    await a.waitForFunction(()=>!location.hash);
+  }
+});
+
+test('três gravações, interrupção da tela e falha ao iniciar download preservam arquivos', {skip,timeout:90000}, async () => {
+  const p=await newUser('Estúdio');
+  await p.click('#shareButton'); await waitFrames(p);
+  for (let i=0;i<3;i++) {
+    await dockClick(p,'#recordButton');
+    await p.waitForFunction(()=>document.querySelector('#timer').textContent!=='00:00:00');
+    await dockClick(p, i===2?'#shareButton':'#recordButton');
+    await p.waitForFunction(n=>Number(document.querySelector('#recordingsCount').textContent)===n,i+1);
+    const [download]=await Promise.all([p.waitForEvent('download'),dockClick(p,'#downloadButton')]);
+    assert.ok(require('node:fs').statSync(await download.path()).size>1000);
+  }
+  await p.evaluate(()=>{ URL.createObjectURL=()=>{throw new DOMException('Sem espaço','QuotaExceededError');}; });
+  await p.click('#downloadButton');
+  await p.waitForSelector('.toast.error');
+  await p.click('#recordingsChannel');
+  assert.equal(await p.locator('.recording-row').count(),3);
+  await p.click('#recordingsClose');
+  await p.click('#stageChannel');
+});
+
+test('permissão de microfone negada e retorno atrasado ao parar preservam privacidade', {skip}, async () => {
+  const p=await newUser('Origem');
+  await p.click('#shareButton'); await waitFrames(p);
+  await p.evaluate(()=>{ navigator.mediaDevices.getUserMedia=async()=>{ throw new DOMException('Negado','NotAllowedError'); }; });
+  await dockClick(p,'#micButton');
+  await p.waitForFunction(()=>document.querySelector('#toastRegion').textContent.includes('microfone'));
+  assert.equal(await p.isChecked('#microphoneToggle'),false);
+  await p.evaluate(()=>{
+    const ctx=new AudioContext();
+    window.lateMic=ctx.createMediaStreamDestination().stream;
+    navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{window.finishMic=()=>resolve(window.lateMic);});
+  });
+  await dockClick(p,'#micButton');
+  await dockClick(p,'#shareButton');
+  await p.evaluate(()=>window.finishMic());
+  await p.waitForFunction(()=>window.lateMic.getTracks().every(t=>t.readyState==='ended'));
+  assert.equal(await p.isChecked('#microphoneToggle'),false);
 });
 
 test('nenhum erro ou aviso no console durante toda a suíte', { skip }, () => {
